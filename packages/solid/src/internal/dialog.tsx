@@ -198,9 +198,9 @@ interface Context {
   register(name: 'title' | 'description' | 'content', id: () => string | undefined): () => void
   /** Resolve an explicit root ID option or the generated fallback for this part. */
   id(name: 'title' | 'description' | 'content'): string
-  /** Read a naming/description association now on the client, or defer its server attribute resolution. */
+  /** Read a descendant-supplied attribute now on the client, or defer its server resolution. */
   association(
-    name: 'aria-labelledby' | 'aria-describedby',
+    name: 'id' | 'aria-label' | 'aria-labelledby' | 'aria-describedby',
     read: () => string | undefined
   ): string | undefined
   /** Most recently attached alert Cancel target; undefined until registered and not cleared on detach. */
@@ -599,9 +599,18 @@ function DialogHost(
   const context = useDialog('Dialog.Content')
   const viewport = untrack(() => props.viewport)
   const rest = omit(props as Record<string, unknown>, 'ref', 'id', 'children', 'viewport')
-  const [surfaceProps, setSurfaceProps] = createSignal<DialogContentProps | undefined>(undefined, {
-    ownedWrite: true,
-  })
+  const [clientSurface, setClientSurface] = createSignal<DialogContentProps | undefined>(
+    undefined,
+    { ownedWrite: true }
+  )
+  // Server signal writes are inert, so a plain variable carries Content's props
+  // to the deferred attribute reads below.
+  let serverSurface: DialogContentProps | undefined
+  const surfaceProps = () => (isServer ? serverSurface : clientSurface())
+  const setSurfaceProps = (next: DialogContentProps | undefined) => {
+    if (isServer) serverSurface = next
+    else setClientSurface(() => next)
+  }
   const semantic = () => surfaceProps() ?? props
   const hostId = () => {
     const id = semantic().id
@@ -618,7 +627,7 @@ function DialogHost(
     )
   )
   const surface = {
-    setProps: (next: DialogContentProps) => setSurfaceProps(() => next),
+    setProps: setSurfaceProps,
     clearProps(owner: DialogContentProps) {
       if (untrack(surfaceProps) === owner) setSurfaceProps(undefined)
     },
@@ -714,29 +723,36 @@ function DialogHost(
         ...rest,
         ...(viewport
           ? {
-              'aria-label': authored('aria-label', () => undefined),
-              // eslint-disable-next-line solid/reactivity -- authored evaluates this fallback inside the tracked attribute binding.
-              'aria-labelledby': authored('aria-labelledby', () =>
-                authored('aria-label', () => undefined)
-                  ? undefined
-                  : context.association(
-                      'aria-labelledby',
-                      () => context.result().parts.content.attrs['aria-labelledby']
-                    )
+              // Content registers after the server serializes this host, so every
+              // attribute it can author stays deferred.
+              /* eslint-disable solid/reactivity -- association reads each getter inside the tracked attribute binding. */
+              id: context.association('id', hostId),
+              'aria-label': context.association(
+                'aria-label',
+                () => authored('aria-label', () => undefined) as string | undefined
               ),
-              'aria-describedby': authored('aria-describedby', () =>
-                context.association(
-                  'aria-describedby',
-                  () => context.result().parts.content.attrs['aria-describedby']
-                )
+              'aria-labelledby': context.association(
+                'aria-labelledby',
+                () =>
+                  authored('aria-labelledby', () =>
+                    authored('aria-label', () => undefined)
+                      ? undefined
+                      : context.result().parts.content.attrs['aria-labelledby']
+                  ) as string | undefined
               ),
+              'aria-describedby': context.association(
+                'aria-describedby',
+                () =>
+                  authored(
+                    'aria-describedby',
+                    () => context.result().parts.content.attrs['aria-describedby']
+                  ) as string | undefined
+              ),
+              /* eslint-enable solid/reactivity */
             }
-          : {}),
-        id: hostId(),
+          : { id: hostId() }),
         ...(isServer ? { open: context.result().state.open || undefined } : {}),
       })
-    // Register the surface props before serializing native semantic attributes.
-    if (isServer) untrack(children)
     return (
       <dialog
         ref={(el) => {

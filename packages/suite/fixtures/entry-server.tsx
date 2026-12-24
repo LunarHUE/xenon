@@ -9,6 +9,7 @@ import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
 import { FieldLabelToggle } from './field-label-toggle'
+import { RoutedDialogFixture } from './routed-dialog'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -83,4 +84,9 @@ export function renderGroupSsr() {
 
 export function renderFieldLabelToggle() {
   return generateHydrationScript() + renderToString(() => <FieldLabelToggle />)
+}
+
+/** Render an initially open inline dialog, as a direct link to its route does. */
+export function renderRoutedDialog() {
+  return generateHydrationScript() + renderToString(() => <RoutedDialogFixture />)
 }
