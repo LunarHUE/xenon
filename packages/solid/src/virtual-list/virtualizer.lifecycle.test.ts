@@ -278,3 +278,106 @@ describe('createVirtualizer reactive lifecycle', () => {
     expect(list.following()).toBe(true)
   })
 })
+
+test.each([0, 64, 480])('replaces the initial estimate with a measured %i px', (height) => {
+  const element = viewport(height)
+  const { list } = owner(() => ({
+    list: createVirtualizer({
+      count: 1000,
+      size: 32,
+      overscan: 3,
+      initialViewportSize: 320,
+      scrollElement: element,
+    }),
+  }))
+  expect(list.items.length).toBe(13)
+  flush()
+  expect(list.viewportSize()).toBe(height)
+  expect(list.items.length).toBe(Math.max(1, height / 32) + 3)
+  Object.defineProperty(element, 'clientHeight', { value: 320 })
+  observers.find((observer) => observer.targets.has(element))!.resize(element)
+  flush()
+  expect(list.items.length).toBe(13)
+})
+
+test('limits the estimate to available records and defaults to a zero viewport', () => {
+  const { short, omitted } = owner(() => ({
+    short: createVirtualizer({ count: 2, size: 32, initialViewportSize: 320 }),
+    omitted: createVirtualizer({ count: 1000, size: 32, overscan: 3 }),
+  }))
+  expect(short.items.length).toBe(2)
+  expect(omitted.items.length).toBe(4)
+})
+
+test.each([true, false])('anchors partial rows across edits with fixed sizing %s', (fixed) => {
+  const element = viewport(40, 65)
+  const { list, setKeys } = owner(() => {
+    const [keys, setKeys] = createSignal(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
+    return {
+      setKeys,
+      list: createVirtualizer({
+        scrollElement: element,
+        anchor: true,
+        size: fixed ? 20 : undefined,
+        estimateSize: () => 20,
+        get count() {
+          return keys().length
+        },
+        getKey: (i) => keys()[i]!,
+      }),
+    }
+  })
+  flush()
+  if (!fixed) {
+    list.measureElement(row(1, 34))
+    flush()
+    expect(element.scrollTop).toBe(79)
+    list.measureElement(row(3, 30))
+    flush()
+    expect(element.scrollTop).toBe(79)
+  }
+  setKeys(['a', 'c', 'd', 'e', 'f', 'g', 'h'])
+  flush()
+  expect(element.scrollTop).toBe(45)
+  setKeys(['x', 'a', 'c', 'd', 'e', 'f', 'g', 'h', 'y'])
+  flush()
+  expect(list.offset()).toBe(65)
+  setKeys(['x', 'a', 'c', 'd', 'e', 'f', 'g', 'h'])
+  flush()
+  expect(element.scrollTop).toBe(65)
+  setKeys(['x', 'd', 'a', 'c', 'e', 'f', 'g', 'h'])
+  flush()
+  expect(element.scrollTop).toBe(25)
+  setKeys(['x', 'a', 'c', 'e', 'f', 'g', 'h'])
+  flush()
+  expect(element.scrollTop).toBe(25)
+  setKeys(['z', 'x', 'a', 'c', 'e', 'f', 'g', 'h'])
+  list.scrollToOffset(0)
+  flush()
+  expect(element.scrollTop).toBe(0)
+})
+
+test('following the end takes precedence over the visible key', () => {
+  const element = viewport(40)
+  const { list, setCount } = owner(() => {
+    const [count, setCount] = createSignal(10)
+    return {
+      setCount,
+      list: createVirtualizer({
+        scrollElement: element,
+        anchor: true,
+        follow: true,
+        size: 20,
+        get count() {
+          return count()
+        },
+        getKey: (i) => i,
+      }),
+    }
+  })
+  flush()
+  setCount(12)
+  flush()
+  expect(list.following()).toBe(true)
+  expect(element.scrollTop).toBe(200)
+})
