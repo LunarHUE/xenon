@@ -18,6 +18,7 @@ import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
 import { FieldLabelToggle } from './field-label-toggle'
+import { RoutedDialogFixture } from './routed-dialog'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -34,7 +35,9 @@ if (sliderGeometry.some(Boolean)) root.dataset.sliderGeometry = JSON.stringify(s
 const query = new URLSearchParams(location.search)
 hydrate(
   () =>
-    query.has('fieldLabelToggle') ? (
+    query.has('routedDialog') ? (
+      <RoutedDialogFixture />
+    ) : query.has('fieldLabelToggle') ? (
       <FieldLabelToggle />
     ) : query.has('groupSsr') ? (
       <GroupSsrFixture />
