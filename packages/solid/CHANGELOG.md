@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1
+
+### Patch Changes
+
+- [#89](https://github.com/LunarHUE/xenon/pull/89) [`ab98e55`](https://github.com/LunarHUE/xenon/commit/ab98e5515a59e1ae05c29060968480bfd76b76d9) Thanks [@tristendillon](https://github.com/tristendillon)! - An open Dialog, AlertDialog or Drawer rendered inline with `Viewport` and `Content` no longer logs `[SERVER_WRITE]` during server rendering. The `id` and ARIA attributes you set on `Content` now reach the native dialog in the server HTML. Before, the server left them out.
+
+- [#87](https://github.com/LunarHUE/xenon/pull/87) [`40032b3`](https://github.com/LunarHUE/xenon/commit/40032b3fdeaf03184087b6fe19194eb20853cf13) Thanks [@tristendillon](https://github.com/tristendillon)! - Adding a toast in the same update that unmounts an open Dialog or AlertDialog no longer throws `InvalidStateError`. `Toast.Viewport` called `showPopover()` while the closing modal had it detached from the document, which stopped later updates. The toast now shows once `Toast.Portal` moves back to the page.
+- Updated dependencies [[`4cb45c2`](https://github.com/LunarHUE/xenon/commit/4cb45c21775ef8a7edcdbff89ac5ef40e4b9f212)]:
+  - @xenon-ui/dom@0.3.1
+
 ## 0.3.0
 
 ### Minor Changes
