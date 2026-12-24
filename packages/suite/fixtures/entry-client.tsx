@@ -17,6 +17,7 @@ import { ToastFixture } from './toast'
 import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
+import { VirtualListFixture } from './virtual-list'
 import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 
@@ -39,6 +40,8 @@ hydrate(
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (
       <FieldLabelToggle />
+    ) : query.has('virtualList') ? (
+      <VirtualListFixture />
     ) : query.has('groupSsr') ? (
       <GroupSsrFixture />
     ) : query.has('utilityCoverage') ? (

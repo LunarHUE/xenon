@@ -42,6 +42,7 @@ const server = createServer((request, response) => {
         renderCalendar,
         renderUtilityCoverage,
         renderGroupSsr,
+        renderVirtualList,
         renderFieldLabelToggle,
         renderRoutedDialog,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
@@ -77,7 +78,9 @@ const server = createServer((request, response) => {
                             ? renderRoutedDialog()
                             : query.has('stream')
                               ? await renderStream(query.has('async'))
-                              : render()
+                              : query.has('virtualList')
+                                ? renderVirtualList()
+                                : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,

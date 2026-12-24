@@ -8,6 +8,7 @@ import { ToastFixture } from './toast'
 import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
+import { VirtualListFixture } from './virtual-list'
 import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 
@@ -89,4 +90,9 @@ export function renderFieldLabelToggle() {
 /** Render an initially open inline dialog, as a direct link to its route does. */
 export function renderRoutedDialog() {
   return generateHydrationScript() + renderToString(() => <RoutedDialogFixture />)
+}
+
+/** Render the initial virtual window before the viewport can be measured. */
+export function renderVirtualList() {
+  return generateHydrationScript() + renderToString(() => <VirtualListFixture />)
 }
