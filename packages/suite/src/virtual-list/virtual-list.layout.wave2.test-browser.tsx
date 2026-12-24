@@ -72,3 +72,51 @@ test('native scrolling to the end renders the last row above end padding within 
   expect(last.getBoundingClientRect().height).toBe(20)
   expect(s.rows().length).toBeLessThan(10)
 })
+
+test('a deletion and prepend retain the visible keyed button and its pixel offset', async () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const [ids, setIds] = createSignal(Array.from({ length: 1000 }, (_, i) => i))
+  const dispose = render(
+    () => (
+      <VirtualList
+        anchor
+        count={ids().length}
+        getKey={(i) => ids()[i]!}
+        size={32}
+        overscan={3}
+        style={{ height: '320px' }}
+      >
+        <VirtualList.Viewport>
+          {(item) => (
+            <VirtualList.Item item={item}>
+              <button>Record {item.key}</button>
+            </VirtualList.Item>
+          )}
+        </VirtualList.Viewport>
+      </VirtualList>
+    ),
+    host
+  )
+  onTestFinished(() => {
+    dispose()
+    host.remove()
+    flush()
+  })
+  flush()
+  const root = host.querySelector<HTMLElement>('[data-part="root"]')!
+  root.scrollTop = 3207
+  const target = () => host.querySelector<HTMLButtonElement>('[data-key="100"] button')
+  await expect.poll(target).toBeTruthy()
+  const button = target()!
+  button.focus({ preventScroll: true })
+  const top = button.getBoundingClientRect().top
+  setIds((ids) => ids.filter((id) => id !== 90))
+  flush()
+  expect(root.scrollTop).toBe(3175)
+  expect(button.getBoundingClientRect().top).toBe(top)
+  setIds((ids) => [-1, ...ids])
+  flush()
+  expect(root.scrollTop).toBe(3207)
+  expect(document.activeElement).toBe(button)
+})

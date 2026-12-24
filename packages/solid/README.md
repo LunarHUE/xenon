@@ -107,3 +107,37 @@ export default defineConfig({
 
 Do not list core and dom subpaths; the bundle imports the roots and the roots
 export everything.
+
+## Virtual lists
+
+Pass the same `initialViewportSize` in CSS pixels to `VirtualList` or
+`createVirtualizer` on the server and client. A 320 px viewport with 32 px
+rows and `overscan={3}` renders 13 rows at the top. Without an estimate it
+renders four. Once the scroll element attaches, its measured height takes
+over, including zero when hidden. ResizeObserver picks up later changes.
+
+To keep a record in place when rows change above it, pass `anchor` and a
+unique, stable `getKey`. Xenon snapshots every key when the collection
+changes, even for fixed sizes. The first visible record keeps its pixel
+offset. If it disappears, the list keeps the old scroll position within
+the new bounds. Following the end takes priority. For an intentional sort
+or filter reset, call `scrollToOffset(0)`. For a custom scroll element,
+set `overflow-anchor: none` to prevent the browser from adjusting it a
+second time. VirtualList sets this by default.
+
+### Keyboard focus in a table
+
+The [semantic table example](../suite/src/virtual-list/keyboard.test-browser.tsx)
+uses regular table rows with spacer rows above and below the window.
+
+1. Resolve Home, End and arrows against the full collection. Update a logical
+   cursor immediately so repeated keys start from the latest request.
+2. Focus the table with `tabindex="-1"` and `preventScroll: true` before the
+   old row unmounts. Save the requested key and call `scrollToIndex(index)`.
+3. In a Solid effect, resolve the key again and track `isRendered(index)`.
+   If the record moved outside the window, reveal its new index. If it
+   disappeared, clear the request. This example leaves focus on the table.
+4. After rendering, check that the table still has focus. Find the button by
+   its stable key, clear the request and focus it with `preventScroll: true`.
+   Cancel pending requests on blur. A rendered index alone cannot tell you
+   which record owns a DOM node.

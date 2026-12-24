@@ -30,6 +30,10 @@ import { spread } from '../spread'
 export interface CreateVirtualizerOptions extends VirtualizerOptions {
   /** Element that scrolls. Rows render from offset 0 until it is set. */
   scrollElement?: HTMLElement | undefined
+  /** Estimated height in CSS pixels until the scroll element is measured. */
+  initialViewportSize?: number
+  /** Preserve the first visible key and its pixel offset across collection changes. Requires getKey. */
+  anchor?: boolean
   /** Keep the list pinned to its end while the user stays there, as in a log viewer. */
   follow?: boolean
   /** Distance from the end that still counts as the end; defaults to 1. */
@@ -89,7 +93,11 @@ const lookup = (keys: readonly VirtualKey[]) => (index: number) => keys[index] ?
 export function createVirtualizer(options: CreateVirtualizerOptions): VirtualizerHandle {
   const layout = virtualizer({ count: 0 })
   const [offset, setOffset] = createSignal(0, { ownedWrite: true })
-  const [viewportSize, setViewportSize] = createSignal(0, { ownedWrite: true })
+  const initial = untrack(() => options.initialViewportSize ?? 0)
+  const [viewportSize, setViewportSize] = createSignal(
+    Number.isFinite(initial) ? Math.max(0, initial) : 0,
+    { ownedWrite: true }
+  )
   const [version, setVersion] = createSignal(0, { ownedWrite: true })
   const [following, setFollowing] = createSignal(false, { ownedWrite: true })
   /** Whether the controller's offset was at the end of the list when last read. */
@@ -98,23 +106,32 @@ export function createVirtualizer(options: CreateVirtualizerOptions): Virtualize
   let pending: Element[] = []
   /** Set when a row measurement changes the layout; only then does version move. */
   let remeasured = false
+  // An offset in the gap belongs to the next visible row.
+  const firstVisible = (top: number) => {
+    const row = layout.item(layout.indexAt(top))
+    return row && row.end <= top ? layout.item(row.index + 1) : row
+  }
   const measured: VirtualizerResult = {
     ...layout,
     measure(index, size, offset) {
+      const first = applied?.anchors ? firstVisible(offset ?? 0) : undefined
       const result = layout.measure(index, size, offset)
       if (result.changed) remeasured = true
+      // Growing the partially visible anchor itself does not move its start.
+      if (first?.index === index) return { ...result, scrollAdjustment: 0 }
       return result
     },
   }
 
   const keys = createMemo(() => {
     const getKey = options.getKey
-    if (!getKey || options.size !== undefined) return undefined
+    if (!getKey || (options.size !== undefined && !options.anchor)) return undefined
     return Array.from({ length: whole(options.count) }, (_, index) => getKey(index))
   })
-  const config = createMemo((): VirtualizerOptions => {
+  const config = createMemo(() => {
     const list = keys()
     return {
+      anchors: options.anchor ? list : undefined,
       count: options.count,
       size: options.size,
       estimateSize: options.estimateSize,
@@ -126,12 +143,35 @@ export function createVirtualizer(options: CreateVirtualizerOptions): Virtualize
       sticky: options.sticky,
     }
   })
-  let applied: VirtualizerOptions | undefined
+  let applied: ReturnType<typeof config> | undefined
+  let pendingOffset: number | undefined
+  // An explicit scroll wins even when a collection write is still waiting to flush.
+  const [command, setCommand] = createSignal(0, { ownedWrite: true })
+  let committedCommand = 0
   /** Bring the shared layout up to date and subscribe to option and measurement changes. */
   const current = () => {
     const next = config()
     version()
-    if (next !== applied) layout.setOptions((applied = next))
+    if (next === applied) return
+    const previous = applied
+    applied = next
+    const top = pendingOffset ?? controller?.offset() ?? 0
+    const anchor =
+      untrack(command) === committedCommand &&
+      previous?.anchors &&
+      next.anchors &&
+      controller &&
+      !controller.following()
+        ? firstVisible(top)
+        : undefined
+    layout.setOptions(next)
+    pendingOffset = undefined
+    if (anchor && next.anchors && controller) {
+      const replacement = layout.item(next.anchors.indexOf(anchor.key))
+      // A missing key keeps the old absolute position, subject to the new bounds.
+      const desired = replacement ? replacement.start + (top - anchor.start) : top
+      pendingOffset = Math.min(layout.maxOffset(controller.viewportSize()), Math.max(0, desired))
+    }
   }
   const totalSize = createMemo(() => {
     current()
@@ -141,7 +181,11 @@ export function createVirtualizer(options: CreateVirtualizerOptions): Virtualize
   // whenever the layout grows or shrinks. That offset is derived here, in the
   // same flush, instead of waiting for the controller to write it back.
   const viewOffset = createMemo(() => {
-    if (!following() || !pinned()) return offset()
+    if (!following() || !pinned()) {
+      if (options.anchor) current()
+      const top = offset()
+      return pendingOffset ?? top
+    }
     totalSize()
     return layout.maxOffset(viewportSize())
   })
@@ -202,10 +246,28 @@ export function createVirtualizer(options: CreateVirtualizerOptions): Virtualize
     }
   )
   createEffect(follow, (next) => controller?.setOptions(next))
+  // A reorder can move the anchor without changing the sizer height.
+  createEffect(
+    () => [config(), command()] as const,
+    ([, revision]) => {
+      committedCommand = revision
+      untrack(current)
+      const next = pendingOffset
+      pendingOffset = undefined
+      if (next !== undefined && controller && !controller.following())
+        controller.scrollToOffset(next)
+    }
+  )
   createEffect(totalSize, () => {
     controller?.update()
     controller?.sync()
   })
+
+  const beforeScroll = () => {
+    untrack(current)
+    pendingOffset = undefined
+    if (applied?.anchors) setCommand((value) => value + 1)
+  }
 
   return {
     items,
@@ -217,7 +279,7 @@ export function createVirtualizer(options: CreateVirtualizerOptions): Virtualize
     following,
     isRendered: (index) => rendered().has(index),
     scrollToIndex(index, scroll) {
-      untrack(current)
+      beforeScroll()
       if (controller) controller.scrollToIndex(index, scroll)
       else
         setOffset(
@@ -230,11 +292,12 @@ export function createVirtualizer(options: CreateVirtualizerOptions): Virtualize
         )
     },
     scrollToOffset(next) {
+      beforeScroll()
       if (controller) controller.scrollToOffset(next)
       else setOffset(Math.max(0, next))
     },
     scrollToEnd() {
-      untrack(current)
+      beforeScroll()
       if (controller) controller.scrollToEnd()
       else setOffset(layout.maxOffset(untrack(viewportSize)))
     },
@@ -319,6 +382,8 @@ export type VirtualListProps<T extends ValidComponent = 'div'> = Omit<
     as?: T
   }
 const optionKeys = [
+  'initialViewportSize',
+  'anchor',
   'count',
   'size',
   'estimateSize',
@@ -356,6 +421,12 @@ export function VirtualListRoot<T extends ValidComponent = 'div'>(
   let root: HTMLElement | undefined
   let focused: FocusMemory | undefined
   const handle = createVirtualizer({
+    get initialViewportSize() {
+      return own.initialViewportSize
+    },
+    get anchor() {
+      return own.anchor
+    },
     get count() {
       return own.count
     },
