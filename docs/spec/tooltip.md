@@ -69,6 +69,7 @@
 - [ ] `tooltip.focus.9` Given a trigger that was just pressed with a pointer, when the `focus` event that follows the press arrives, then the focus-driven open is suppressed (candidate). [corvu]
 - [ ] `tooltip.focus.10` Given a tooltip that was shown by hover and has since lost keyboard focus, when the pointer re-enters the trigger, then the tooltip waits out the full open delay again rather than appearing at once (candidate). [ariakit]
 - [ ] `tooltip.focus.11` Given keyboard modality established by Tab or Shift+Tab, when a trigger receives focus, then its tooltip opens (candidate). [zag]
+- [ ] `tooltip.focus.12` Given a pointer press as the latest input, when script moves focus to a trigger, as a modal or menu does for its initial or restored focus, then the tooltip stays closed (candidate). [react-aria, base-ui]
 
 ### State
 

@@ -203,7 +203,9 @@ test('wheel scrolling inside the open card does not dismiss it and moving away s
 test('focus inside the card retains it while the pointer leaves, and losing focus closes it', async () => {
   const m = mount(() => <CardFixture closeDelay={40} />)
   const trigger = m.getByRole('link', { name: 'Profile' })
-  trigger.focus()
+  m.getByRole('button', { name: 'Outside' }).focus()
+  await userEvent.tab()
+  expect(trigger).toHaveFocus()
   await settle()
   const content = m.getByRole('dialog', { name: 'Profile details' })
   const inside = m.getByRole('button', { name: 'Inside card' })

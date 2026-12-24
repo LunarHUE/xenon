@@ -22,6 +22,8 @@ attributes without DOM access or timers.
   300ms without movement, then the configured close delay applies. Movement outside
   the corridor starts that close delay immediately. Exact upstream polygon vertex
   values and malformed caller-supplied polygons are not public contracts.
+- Focus that script moves to a trigger after a pointer press does not open the card.
+  An open card that already holds focus still follows it to another trigger.
 - Touch hover and touch-induced focus do not open the card. Touch toggle, long press,
   touch hints, and hidden disclosure/dismiss controls are not provided.
 - A shared typed handle selects payload and anchor immediately when switching an open

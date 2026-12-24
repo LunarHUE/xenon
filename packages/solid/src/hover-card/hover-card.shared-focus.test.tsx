@@ -37,6 +37,8 @@ test('shared trigger focus transfers an open card immediately without remounting
   flush()
   const ada = view.getByRole('link', { name: 'Ada' })
   const grace = view.getByRole('link', { name: 'Grace' })
+  // Opening from focus needs a key press as the latest input.
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
   ada.focus()
   flush()
   vi.advanceTimersByTime(199)
