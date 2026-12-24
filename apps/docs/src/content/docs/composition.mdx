@@ -82,6 +82,51 @@ function Project() {
 
 </Section>
 
+<Section title="Dialogs in routes">
+
+When a URL opens a dialog, render `Dialog.Viewport` inline, without
+`Dialog.Portal`. A direct link then gets the open dialog and its form in the
+server HTML.
+
+```tsx title="workflow-route.tsx"
+import { Dialog } from '@xenon-ui/solid/dialog'
+
+function WorkflowRoute(props: { onLeave: () => void }) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onLeave()
+      }}
+    >
+      <Dialog.Viewport>
+        <Dialog.Content>
+          <Dialog.Title>New workflow</Dialog.Title>
+          <Dialog.Description>Name the draft to continue.</Dialog.Description>
+          <input name="draft" aria-label="Draft name" />
+          <Dialog.Close>Cancel</Dialog.Close>
+        </Dialog.Content>
+      </Dialog.Viewport>
+    </Dialog>
+  )
+}
+```
+
+The route owns the open state. Escape, an outside click and `Dialog.Close` call
+`onOpenChange` with `false`. Navigate away there, and the dialog unmounts with
+its route.
+
+`Dialog.Portal` renders nothing on the server and mounts its children on the
+client. Use it for dialogs that open from a trigger.
+
+Hydration keeps the server's elements, so text typed into the form before the
+client code loads stays. A modal dialog moves into the browser's top layer after
+hydration. Until then, the page behind it stays interactive.
+
+AlertDialog and Drawer have the same parts and work the same way.
+
+</Section>
+
 <Section title="Native props">
 
 Host props retain Solid's native types wherever component behavior does not own
