@@ -37,7 +37,11 @@ export interface HoverIntent {
   contentEnter(event: PointerEvent): void
   /** Begin travel back to the trigger or schedule close. */
   contentLeave(event: PointerEvent): void
-  /** Open from trigger focus, or retain intent for focus already inside content. */
+  /**
+   * Open from keyboard focus on a trigger, or retain intent for focus already inside
+   * content. Focus that arrives while a pointer press is the latest input, such as a
+   * modal's initial or restored focus after a click, does not open.
+   */
   focusIn(event: FocusEvent): void
   /** Release focus intent only after focus leaves both trigger and content. */
   focusOut(event: FocusEvent): void
@@ -249,11 +253,14 @@ export function createHoverIntent(options: HoverIntentOptions): HoverIntent {
         now() - lastTouch < 600
       )
         return
+      const inContent = contains(options.content(), event.target)
+      // Focus already held by this surface may move between its triggers and content
+      // after any input. Only a fresh arrival on a trigger must come from the keyboard.
+      if (!inContent && !focused && !focusVisible(event)) return
       focused = true
       clearClose()
       clearTransit()
-      if (!contains(options.content(), event.target))
-        requestOpen(event.currentTarget as HTMLElement, 'focus')
+      if (!inContent) requestOpen(event.currentTarget as HTMLElement, 'focus')
     },
     focusOut(event) {
       if (disposed) return
@@ -294,6 +301,36 @@ export function createHoverIntent(options: HoverIntentOptions): HoverIntent {
       disposed = true
       cancel()
     },
+  }
+}
+/** Latest deliberate input in this document, or undefined before the first one. */
+let lastInput: 'pointer' | 'key' | undefined
+// Listens from module load because a trigger inside a modal mounts after the press
+// that opened it, too late to observe that press itself.
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', () => (lastInput = 'pointer'), true)
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      // Shortcuts such as Alt+Tab say nothing about how the page is navigated.
+      if (!event.altKey && !event.ctrlKey && !event.metaKey) lastInput = 'key'
+    },
+    true
+  )
+}
+/**
+ * Whether focus came from the keyboard. The recorded input decides first: WebKit does
+ * not focus a clicked button, so focus a script moves next matches `:focus-visible`
+ * there. With no recorded input, as in another document, the selector decides.
+ * Environments that cannot parse it count all focus as visible.
+ */
+function focusVisible(event: FocusEvent): boolean {
+  const target = (event.composedPath?.()[0] ?? event.target) as Element
+  if (lastInput && target.ownerDocument === document) return lastInput === 'key'
+  try {
+    return target.matches(':focus-visible')
+  } catch {
+    return true
   }
 }
 /** Coordinate pair used only by the measured travel corridor. */
