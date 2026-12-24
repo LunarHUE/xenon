@@ -1,5 +1,11 @@
 # @xenon-ui/core
 
+## 0.3.1
+
+### Patch Changes
+
+- Core now shares version 0.3.1 with DOM and Solid. Its code is unchanged since 0.3.0.
+
 ## 0.3.0
 
 ### Minor Changes

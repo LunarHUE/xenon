@@ -3,7 +3,7 @@
   "baseBranch": "main",
   "access": "public",
   "ignore": ["@xenon/docs", "@xenon/suite", "@xenon/eslint-config", "@xenon/typescript-config"],
-  "fixed": [],
+  "fixed": [["@xenon-ui/core", "@xenon-ui/dom", "@xenon-ui/solid"]],
   "linked": [],
   "privatePackages": {
     "version": true,

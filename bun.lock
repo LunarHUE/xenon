@@ -48,7 +48,7 @@
     },
     "packages/core": {
       "name": "@xenon-ui/core",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "devDependencies": {
         "@types/bun": "catalog:",
         "@typescript/native": "catalog:",

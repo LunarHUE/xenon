@@ -34,7 +34,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import process from 'node:process'
-import { pendingReleases, publishedScope } from './changeset.ts'
+import { pendingReleases } from './changeset.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const order = ['core', 'dom', 'solid']
@@ -50,16 +50,8 @@ function willRelease() {
   const changesets = readdirSync(dir)
     .filter((file) => file.endsWith('.md') && file !== 'README.md')
     .map((file) => readFileSync(join(dir, file), 'utf8'))
-  const dependencies = Object.fromEntries(
-    order.map((name) => {
-      const manifest = JSON.parse(
-        readFileSync(join(root, 'packages', name, 'package.json'), 'utf8')
-      )
-      const needs = Object.keys(manifest.dependencies ?? {})
-      return [manifest.name, needs.filter((dependency) => dependency.startsWith(publishedScope))]
-    })
-  )
-  return pendingReleases(changesets, dependencies)
+  const { fixed } = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))
+  return pendingReleases(changesets, fixed)
 }
 const releasing = willRelease()
 

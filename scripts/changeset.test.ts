@@ -1,3 +1,4 @@
+import { fixed } from '../.changeset/config.json'
 import { describe, expect, test } from 'bun:test'
 import {
   changesetPackages,
@@ -99,25 +100,14 @@ describe('changesetPackages', () => {
 })
 
 describe('pendingReleases', () => {
-  const dependencies = {
-    '@xenon-ui/core': [],
-    '@xenon-ui/dom': [],
-    '@xenon-ui/solid': ['@xenon-ui/core', '@xenon-ui/dom'],
-  }
+  const packages = ['@xenon-ui/core', '@xenon-ui/dom', '@xenon-ui/solid']
 
-  test('releases the packages a changeset names', () => {
-    expect([...pendingReleases([`---\n'@xenon-ui/solid': patch\n---\n`], dependencies)]).toEqual([
-      '@xenon-ui/solid',
-    ])
-  })
-
-  test('releases a package whose dependency is released', () => {
-    const released = pendingReleases([`---\n'@xenon-ui/core': patch\n---\n`], dependencies)
-    expect(released.has('@xenon-ui/solid')).toBe(true)
-    expect(released.has('@xenon-ui/dom')).toBe(false)
+  test.each(packages)('a change to %s releases all three packages', (name) => {
+    const changeset = `---\n'${name}': patch\n---\n`
+    expect([...pendingReleases([changeset], fixed)].sort()).toEqual(packages)
   })
 
   test('releases nothing without changesets', () => {
-    expect(pendingReleases([], dependencies).size).toBe(0)
+    expect(pendingReleases([], fixed).size).toBe(0)
   })
 })
