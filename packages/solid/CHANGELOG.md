@@ -5,7 +5,7 @@
 ### Patch Changes
 
 - [#92](https://github.com/LunarHUE/xenon/pull/92) [`22aa0b7`](https://github.com/LunarHUE/xenon/commit/22aa0b7bb778f23c26666b363728fcd9395c2212) Thanks [@tristendillon](https://github.com/tristendillon)! - Add optional stable-key scroll anchoring and an initial viewport size for server-rendered virtual lists. Document keyboard navigation across virtualized table rows.
-- Updated dependencies []:
+- Updated dependencies
   - @xenon-ui/core@0.3.2
   - @xenon-ui/dom@0.3.2
 
