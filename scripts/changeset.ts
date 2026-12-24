@@ -89,23 +89,16 @@ export function changesetPackages(text: string): string[] {
 }
 
 /**
- * The packages the next "Version Packages" pull request will bump. `changesets`
- * holds the text of each pending changeset. `dependencies` maps a package to
- * the workspace packages it depends on: a package is bumped when a changeset
- * names it, and when one of its dependencies is bumped.
+ * A change to any member of a fixed group releases the entire group.
  */
 export function pendingReleases(
   changesets: readonly string[],
-  dependencies: Readonly<Record<string, readonly string[]>>
+  fixed: readonly (readonly string[])[]
 ): Set<string> {
   const released = new Set(changesets.flatMap(changesetPackages))
-  let grew = true
-  while (grew) {
-    grew = false
-    for (const [name, needs] of Object.entries(dependencies)) {
-      if (released.has(name) || !needs.some((dependency) => released.has(dependency))) continue
-      released.add(name)
-      grew = true
+  for (const group of fixed) {
+    if (group.some((name) => released.has(name))) {
+      for (const name of group) released.add(name)
     }
   }
   return released

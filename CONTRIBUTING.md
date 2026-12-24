@@ -79,8 +79,9 @@ who use the library. Say what changed for them, not what you did to the code.
 - **patch**: a fix, or anything that changes no one's code.
 - **minor**: a breaking change or a new feature. Until 1.0 a minor may break.
 
-Each package has its own version. `@xenon-ui/solid` depends on the other two,
-so a release of core or dom bumps solid as well. You don't list it for that.
+Core, DOM and Solid share one version. List only the packages you changed.
+Changesets applies the largest requested bump to all three and publishes
+a changelog entry for each package you listed.
 
 A change that leaves the built packages byte for byte the same, such as a new
 test or a `devDependencies` edit, needs no changeset. Ask a maintainer to add

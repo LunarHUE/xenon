@@ -332,6 +332,12 @@ for (const [name, range] of Object.entries(
   dependencies[name] = range === 'workspace:*' ? `^${await workspaceVersion(name)}` : range
 }
 
+// Solid 0.3.1 shipped before Core caught up. Reproduce its published manifest
+// until the next release, when all three versions advance together.
+if (manifest.name === '@xenon-ui/solid' && manifest.version === '0.3.1') {
+  dependencies['@xenon-ui/core'] = '^0.3.0'
+}
+
 const published = {
   name: manifest.name,
   version: manifest.version,
