@@ -1,10 +1,11 @@
 /** Native coverage adapted from Base UI toast focus/stack tests and Sonner interactions. */
 import { Toast } from '@xenon-ui/solid/toast'
+import { AlertDialog } from '@xenon-ui/solid/alert-dialog'
 import { Dialog } from '@xenon-ui/solid/dialog'
 import { Popover } from '@xenon-ui/solid/popover'
 import { render } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
-import { For, flush } from 'solid-js'
+import { For, Show, createSignal, flush } from 'solid-js'
 import { within } from '@testing-library/dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
@@ -288,6 +289,64 @@ test('global notifications follow modal ancestry without replacing their nodes o
   await settle()
   expect(m.queryByRole('group')).toBeNull()
 })
+
+test.each([
+  ['Dialog', Dialog],
+  ['AlertDialog', AlertDialog],
+] as const)(
+  'a first toast added while a %s unmounts shows on the page and keeps working',
+  async (_, Modal) => {
+    const toast = Toast.createManager()
+    const [open, setOpen] = createSignal(true)
+    const m = mount(() => (
+      <Toast.Provider manager={toast} duration={0}>
+        <Show when={open()}>
+          <Modal open onOpenChange={setOpen}>
+            <Modal.Content aria-label="Editor" aria-describedby="editor-description">
+              <p id="editor-description">Unsaved changes</p>
+              <button
+                onClick={() => {
+                  setOpen(false)
+                  toast.success('Saved')
+                }}
+              >
+                Save and close
+              </button>
+            </Modal.Content>
+          </Modal>
+        </Show>
+        <Notifications />
+      </Toast.Provider>
+    ))
+    await settle()
+    const viewport = m.getByTestId('toast-viewport')
+    const modal = viewport.closest('dialog')
+    expect(modal).not.toBeNull()
+    expect(viewport.matches(':popover-open')).toBe(false)
+
+    // The modal leaves the document with the viewport inside it, before Portal moves
+    // the host back. showPopover() on that detached viewport would throw.
+    const showPopover = vi.spyOn(viewport, 'showPopover')
+    await userEvent.click(m.getByRole('button', { name: 'Save and close' }))
+    await vi.waitFor(() => expect(m.getByRole('group', { name: 'Saved' })).toBeVisible())
+    expect(modal!.isConnected).toBe(false)
+    expect(showPopover.mock.results.map((result) => result.type)).toEqual(['return'])
+    expect(m.getByTestId('toast-viewport')).toBe(viewport)
+    expect(viewport.closest('dialog')).toBeNull()
+    expect(viewport.matches(':popover-open')).toBe(true)
+
+    // The viewport still hides after its last toast and opens for the next one.
+    await userEvent.click(m.getByRole('button', { name: 'Dismiss Saved' }))
+    await vi.waitFor(() => {
+      expect(m.queryByRole('group')).toBeNull()
+      expect(viewport.matches(':popover-open')).toBe(false)
+    })
+    toast.success('Saved again')
+    await settle()
+    expect(viewport.matches(':popover-open')).toBe(true)
+    expect(m.getByRole('group', { name: 'Saved again' })).toBeVisible()
+  }
+)
 
 test('an exiting middle toast retains its geometry while survivors reflow, and re-add keeps its node', async () => {
   const toast = Toast.createManager()

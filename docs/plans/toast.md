@@ -107,6 +107,11 @@ Explicit portal containers opt out of automatic routing and must be chosen with
 native modality in mind. The browser regression verifies retained nodes, working
 controls, and return to the page after the dialog closes.
 
+An app can unmount an open modal in the same update that adds the first toast. The
+modal then leaves the document with the host still inside it. Toast.Viewport skips
+showPopover() while detached, and Toast.Portal shows the viewport after moving it
+back to the page. Browser tests cover this for Dialog and AlertDialog.
+
 ## Rendering and remaining scope
 
 Use one Viewport for each manager. Rendering the same collection into multiple

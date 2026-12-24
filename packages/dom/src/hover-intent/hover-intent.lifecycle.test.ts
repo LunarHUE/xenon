@@ -2,7 +2,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createHoverIntent } from './hover-intent'
 
 const cleanup: (() => void)[] = []
-beforeEach(() => vi.useFakeTimers())
+beforeEach(() => {
+  vi.useFakeTimers()
+  // Opening from focus needs a key press as the latest input.
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
+})
 afterEach(() => {
   cleanup.splice(0).forEach((dispose) => dispose())
   document.body.replaceChildren()

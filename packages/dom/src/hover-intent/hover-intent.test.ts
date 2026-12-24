@@ -1,5 +1,7 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createHoverIntent } from './hover-intent'
+// Opening from focus needs a key press as the latest input.
+beforeEach(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' })))
 afterEach(() => {
   vi.useRealTimers()
   document.body.replaceChildren()

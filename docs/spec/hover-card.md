@@ -60,6 +60,7 @@
 - [ ] `hover-card.focus.9` Given an open card with focus inside it under keyboard modality, when its hidden dismiss button is clicked, then the card closes, focus returns to the trigger, and the card does not reopen from that restored focus. (candidate) [react-aria]
 - [ ] `hover-card.focus.10` Given a card opened by the pointer and then also focused, when the trigger is blurred, then the card stays open and only moving the pointer elsewhere closes it, so pointer intent outranks focus intent. (candidate) [zag]
 - [ ] `hover-card.focus.11` Given a card closed by Escape, when another trigger sharing the same card is focused, then the card opens again. (candidate) [base-ui]
+- [ ] `hover-card.focus.12` Given a pointer press as the latest input, when script moves focus to a trigger, as a modal does for its initial or restored focus, then the card stays closed. (candidate) [react-aria, base-ui]
 
 ### State
 

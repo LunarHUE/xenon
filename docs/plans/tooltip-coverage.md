@@ -14,7 +14,10 @@ viewport internals. Its trigger and content semantics remain tooltip-specific.
 - Opening a group member requests closure of its predecessor. Controlled roots
   may reject that request. The group is a timing coordinator, not visibility
   ownership. Handle-based trigger switching instead reuses one root and popup.
-- Focus opens immediately and stays on the trigger. Hover and focus independently
+- Keyboard focus opens immediately and stays on the trigger. Focus that script moves
+  after a pointer press, such as a modal's initial or restored focus, does not open.
+  The latest pointer press or key press decides, and `:focus-visible` decides when
+  neither has been seen. Hover and focus independently
   retain intent. Touch and its synthesized focus/mouse events do not open tips.
   Native disabled controls cannot trigger; aria-disabled controls can explain
   themselves. Root disabled suppresses visibility without disabling native actions.
