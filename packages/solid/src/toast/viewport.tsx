@@ -136,6 +136,7 @@ export function ToastViewport<T extends ValidComponent = 'div'>(
   let returnTarget: HTMLElement | undefined
   let hotkeySession = false
   let focusedId: string | undefined
+  // Last display state applied where the browser has no popover support.
   let shown = false
   let disposed = false
   const admitted = () => manager.toasts().filter((record) => record.open && !record.limited)
@@ -334,12 +335,18 @@ export function ToastViewport<T extends ValidComponent = 'div'>(
   createEffect(
     () => ({ ready: ready(), open: open() }),
     (state) => {
-      if (!state.ready || shown === state.open) return
+      if (!state.ready) return
       if (typeof element.showPopover === 'function') {
-        if (state.open) element.showPopover()
-        else if (element.matches(':popover-open')) element.hidePopover()
-      } else element.style.display = state.open ? 'block' : 'none'
-      shown = state.open
+        // The popover's own state decides, because Portal also shows and hides it.
+        const showing = element.matches(':popover-open')
+        if (!state.open && showing) element.hidePopover()
+        // A closing modal can detach the viewport before Portal moves it back, and
+        // showPopover() throws on a detached element. Portal shows it after the move.
+        else if (state.open && !showing && element.isConnected) element.showPopover()
+      } else if (shown !== state.open) {
+        element.style.display = state.open ? 'block' : 'none'
+        shown = state.open
+      }
     }
   )
   onCleanup(() => {
@@ -350,7 +357,7 @@ export function ToastViewport<T extends ValidComponent = 'div'>(
     if (!isServer && element) {
       element.ownerDocument.removeEventListener('keydown', onHotkey)
       element.ownerDocument.removeEventListener('focusin', onFocus)
-      if (shown && typeof element.hidePopover === 'function' && element.matches(':popover-open'))
+      if (typeof element.hidePopover === 'function' && element.matches(':popover-open'))
         element.hidePopover()
     }
   })
