@@ -86,6 +86,11 @@ export function RoundOne(props: { asyncContent?: boolean } = {}) {
         <Tabs.Panel value="second">Second page</Tabs.Panel>
       </Tabs>
       <Tabs>
+        <div>
+          <Tabs.Panel value="blocked">Blocked content</Tabs.Panel>
+          <Tabs.Panel value="automatic">Automatic content</Tabs.Panel>
+          <Tabs.Panel value="alternative">Alternative content</Tabs.Panel>
+        </div>
         <Tabs.List aria-label="Automatic pages">
           <Tabs.Tab value="blocked" disabled>
             Blocked page
@@ -93,9 +98,6 @@ export function RoundOne(props: { asyncContent?: boolean } = {}) {
           <Tabs.Tab value="automatic">Automatic page</Tabs.Tab>
           <Tabs.Tab value="alternative">Alternative page</Tabs.Tab>
         </Tabs.List>
-        <Tabs.Panel value="blocked">Blocked content</Tabs.Panel>
-        <Tabs.Panel value="automatic">Automatic content</Tabs.Panel>
-        <Tabs.Panel value="alternative">Alternative content</Tabs.Panel>
       </Tabs>
       <Tabs value="chosen">
         <Tabs.List aria-label="Controlled pages">

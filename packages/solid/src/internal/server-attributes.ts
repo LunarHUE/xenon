@@ -1,7 +1,7 @@
 import { escape, resolveSSRNode, ssrAttribute } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
 
-/** Attribute names eligible for deferred resizable serialization. */
+/** Attribute names eligible for deferred server serialization. */
 export type Association = string
 
 /** Solid SSR node layouts preserved while finalizing association markers. */
@@ -15,20 +15,20 @@ interface ServerNode {
 }
 
 /**
- * Creates one server-only association collector for a resizable render.
+ * Creates one server-only association collector for a component render.
  *
  * @remarks
  * Attribute reads are deferred until native wrappers have serialized their children,
- * allowing later sibling registrations to contribute IDs. A fresh random namespace
+ * allowing later sibling registrations to affect earlier parts. A fresh random namespace
  * identifies temporary attribute values without changing actual element IDs.
  * Requires the server renderer's resolveSSRNode and crypto.randomUUID support.
  * This rewrites serialized template segments rather than parsing HTML or rerendering
  * children; pending holes remain under Solid's streaming lifecycle.
  */
-export function serverAttributes() {
+export function serverAttributes(component: string) {
   // These are temporary serialization markers, never element IDs. A fresh namespace
   // prevents authored markup and independently rendered layouts from matching them.
-  const namespace = `xenon-resizable-${crypto.randomUUID()}`
+  const namespace = `xenon-${component}-${crypto.randomUUID()}`
   const attributes = new Map<string, () => string>()
 
   /**

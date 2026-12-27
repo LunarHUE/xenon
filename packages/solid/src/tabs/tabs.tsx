@@ -11,6 +11,7 @@ import { TabsContext } from './context'
 import type { TabEntry, TabsContextValue } from './context'
 import { TabsList, TabsPanel, TabsTab } from './parts'
 import { spread } from '../spread'
+import { serverAttributes } from '../internal/server-attributes'
 
 /** Library-owned selection and navigation policy for a Tabs root. */
 interface Own extends Pick<
@@ -158,6 +159,7 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     }
   }
 
+  let server: ReturnType<typeof serverAttributes> | undefined
   const context: TabsContextValue = {
     register,
     claimId: (part, value, id) => setClaimed((prev) => ({ ...prev, [`${part}:${value}`]: id })),
@@ -165,7 +167,23 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
       setFocusable((prev) => (prev[value] === next ? prev : { ...prev, [value]: next })),
     listPart: () => engine().parts.list,
     tabPart: (value) => engine().parts.tab(value),
-    panelPart: (value) => engine().parts.panel(value),
+    panelPart: (value) => {
+      const snapshot = engine()
+      const panel = snapshot.parts.panel(value)
+      if (!isServer || snapshot.state.value !== undefined) return panel
+
+      // A panel can serialize inside a native wrapper before its tablist registers.
+      // Defer only selection-dependent attributes, keeping ID allocation in render order.
+      server ??= serverAttributes('tabs')
+      const pending: Record<string, string> = {}
+      for (const name of ['hidden', 'tabindex', 'data-state', 'data-selected'] as const) {
+        pending[name] = server.attribute(name, () => {
+          const attr = untrack(engine).parts.panel(value).attrs[name]
+          return attr == null || attr === false ? undefined : attr === true ? '' : String(attr)
+        })
+      }
+      return { ...panel, attrs: { ...panel.attrs, ...pending } }
+    },
     orientation,
     disabled,
   }
@@ -205,11 +223,13 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   })
 
   const Host = dynamic(() => (own.as ?? 'div') as ValidComponent)
-  return (
+  const element = (
     <Host ref={ref} {...spread(part(), { ...rest })}>
       {content()}
     </Host>
   )
+  // eslint-disable-next-line solid/components-return-once -- only the server defers attributes
+  return server ? server.finish(element) : element
 }
 
 /** Tabs root with List, Tab, and Panel parts that require its context. Panels stay mounted while inactive. */
