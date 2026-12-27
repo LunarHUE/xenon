@@ -13,6 +13,7 @@ import {
   untrack,
 } from 'solid-js'
 import { createPositioner } from '../positioning'
+import { spread } from '../spread'
 import type { Positioner, PositionerOptions } from '../positioning'
 import type { Presence } from './presence'
 
@@ -82,6 +83,23 @@ export function SelectionPopup(props: SelectionPopupProps): JSX.Element {
     'onPositioned',
     'onError'
   )
+  /** Keep the input or trigger focused, including when Empty sits beside Content. */
+  function keepSelectionFocus(event: MouseEvent & { currentTarget: HTMLElement }) {
+    if (event.defaultPrevented || event.button !== 0) return
+    // Allow native focus and caret placement on controls inside the popup.
+    const target = event.target as Element | null
+    const control = target?.closest(
+      'input, textarea, button, select, a[href], label, summary, [contenteditable], [tabindex]'
+    )
+    if (
+      control &&
+      control !== context.content() &&
+      control !== event.currentTarget &&
+      event.currentTarget.contains(control)
+    )
+      return
+    event.preventDefault()
+  }
   /** Own one physical wrapper lifetime and the positioner context for its children. */
   function Mounted(): JSX.Element {
     const [element, setElement] = createSignal<HTMLDivElement | undefined>(undefined, {
@@ -171,7 +189,7 @@ export function SelectionPopup(props: SelectionPopupProps): JSX.Element {
     ))
     return (
       <div
-        {...rest}
+        {...spread({ attrs: {}, on: { mousedown: keepSelectionFocus } }, rest)}
         {...positioning.positionerProps()}
         style={wrapperStyle()}
         dir={context.dir()}

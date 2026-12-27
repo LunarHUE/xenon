@@ -68,6 +68,24 @@ test('combobox.notes.24: internally filtered Empty status keeps its host while q
   expect(change).not.toHaveBeenCalled()
 })
 
+test('pressing an empty message beside the listbox keeps the query editable', async () => {
+  const view = mount(() => (
+    <Combobox items={items}>
+      <Parts />
+    </Combobox>
+  ))
+  const input = view.getByRole('combobox')
+  await userEvent.click(input)
+  await userEvent.keyboard('px')
+  await settle()
+  await userEvent.click(view.getByRole('status'))
+  expect(input).toHaveFocus()
+  await userEvent.keyboard('{Backspace}')
+  await settle()
+  expect(input).toHaveValue('p')
+  expect(view.getAllByRole('option')).toHaveLength(2)
+})
+
 test('combobox.focus.10: clearing a query restores the committed option without stealing input focus', async () => {
   const change = vi.fn()
   const view = mount(() => (
