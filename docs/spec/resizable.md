@@ -15,10 +15,16 @@ establish the count before siblings serialize. The server finalizes attributes a
 panel styles after synchronous siblings register. Constraints introduced only after
 an asynchronous streaming boundary cannot update markup already sent.
 
+Without an explicit `panelCount` or controlled `sizes`, trailing entries in an
+otherwise valid `defaultSizes` array do not reserve space once at least two
+panels register. The remaining weights are scaled to total 100. For example,
+removing the last panel from a 50/25/25 split leaves a two-to-one split. A
+zero remaining total falls back to equal sizes.
+
 Each panel accepts `minSize`, default 0, and `maxSize`, default 100. Constraints
 must be finite, ordered, in 0 through 100, and admit an expanded layout totaling
 100. Infeasible constraints render equal sizes and disable handles. Invalid size
-arrays, including incorrect length, nonfinite entries, incorrect totals, and
+arrays, including other length mismatches, nonfinite entries, incorrect totals, and
 out-of-bounds values, silently use equal sizes clamped into the constraints with
 remaining space distributed in index order. Mount and normalization never emit
 callbacks. Duplicate or invalid panel indices throw. Missing indices reserve a

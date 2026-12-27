@@ -118,6 +118,39 @@ test('native pointer drag reverses horizontal displacement in RTL', async () => 
   expect(rtlCommit).toHaveBeenCalledExactlyOnceWith([50, 20, 30])
 })
 
+test('a trailing default without a panel does not amplify pointer movement', async () => {
+  const commit = vi.fn()
+  const view = mount(() => (
+    <div style={{ position: 'relative' }}>
+      <Resizable
+        defaultSizes={[50, 25, 25]}
+        onSizesCommit={commit}
+        style={{ width: '370px', height: '100px' }}
+      >
+        <Resizable.Panel index={0} aria-label="Files" />
+        <Resizable.Handle index={0} style={{ width: '10px' }} />
+        <Resizable.Panel index={1} />
+      </Resizable>
+      <div
+        data-testid="destination"
+        style={{ position: 'absolute', left: '120px', top: '45px', width: '10px', height: '10px' }}
+      />
+    </div>
+  ))
+  await settle()
+  const handle = view.getByRole('separator')
+  const start = handle.getBoundingClientRect().left
+  const target = view.getByTestId('destination')
+  await userEvent.dragAndDrop(handle, target)
+  await settle()
+  // The 10px handle and drop target start 120px apart over 360px of panel space.
+  expect(Math.abs(handle.getBoundingClientRect().left - start + 120)).toBeLessThan(1)
+  expect(Number(handle.getAttribute('aria-valuenow'))).toBeCloseTo(100 / 3, 0)
+  expect(handle).toHaveAttribute('aria-valuemax', '100')
+  expect(commit).toHaveBeenCalledOnce()
+  expect(commit.mock.calls[0]![0]).toHaveLength(2)
+})
+
 test('native pointer drag in vertical orientation follows the vertical axis', async () => {
   const commit = vi.fn()
   const view = mount(() => <Split orientation="vertical" onSizesCommit={commit} />)

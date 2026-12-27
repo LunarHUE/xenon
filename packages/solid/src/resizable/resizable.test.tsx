@@ -103,3 +103,72 @@ test('dynamic panel registration updates constraints and cleans up', async () =>
   await settle()
   expect(view.getByRole('separator')).toHaveAttribute('aria-valuenow', '50')
 })
+
+test('removing the last panel preserves the remaining ratio and respects live bounds', async () => {
+  const [preview, setPreview] = createSignal(true)
+  const change = vi.fn()
+  const commit = vi.fn()
+  const defaults = Object.freeze([50, 25, 25])
+  const view = render(() => (
+    <Resizable defaultSizes={defaults} onSizesChange={change} onSizesCommit={commit}>
+      <Resizable.Panel index={0} aria-label="Files" />
+      <Resizable.Handle index={0} />
+      <Resizable.Panel index={1} minSize={10} />
+      {preview() && <Resizable.Panel index={2} />}
+    </Resizable>
+  ))
+  await settle()
+  const handle = view.getByRole('separator')
+  handle.focus()
+  setPreview(false)
+  await settle()
+  expect(Number(handle.getAttribute('aria-valuenow'))).toBeCloseTo(200 / 3)
+  expect(handle).toHaveAttribute('aria-valuemax', '90')
+  expect(handle).toHaveFocus()
+
+  setPreview(true)
+  await settle()
+  expect(handle).toHaveAttribute('aria-valuenow', '50')
+  expect(handle).toHaveAttribute('aria-valuemax', '65')
+  setPreview(false)
+  await settle()
+  expect(change).not.toHaveBeenCalled()
+  expect(commit).not.toHaveBeenCalled()
+  fireEvent.keyDown(handle, { key: 'End' })
+  fireEvent.keyUp(handle, { key: 'End' })
+  await settle()
+  expect(handle).toHaveAttribute('aria-valuenow', '90')
+  expect(change).toHaveBeenCalledExactlyOnceWith([90, 10])
+  expect(commit).toHaveBeenCalledExactlyOnceWith([90, 10])
+})
+
+test('an explicit count still reserves trailing slots when only two panels mount', async () => {
+  const view = render(() => (
+    <Resizable panelCount={3} defaultSizes={[50, 25, 25]}>
+      <Resizable.Panel index={0} aria-label="Files" />
+      <Resizable.Handle index={0} />
+      <Resizable.Panel index={1} />
+    </Resizable>
+  ))
+  await settle()
+  expect(view.getByRole('separator')).toHaveAttribute('aria-valuemax', '75')
+})
+
+test.each([
+  [0, 0, 100],
+  [50, 25, 10],
+  [60, 50, -10],
+])(
+  'invalid or empty remaining weights fall back to an equal split (%s, %s, %s)',
+  async (a, b, c) => {
+    const view = render(() => (
+      <Resizable defaultSizes={[a, b, c]}>
+        <Resizable.Panel index={0} aria-label="Files" />
+        <Resizable.Handle index={0} />
+        <Resizable.Panel index={1} />
+      </Resizable>
+    ))
+    await settle()
+    expect(view.getByRole('separator')).toHaveAttribute('aria-valuenow', '50')
+  }
+)
