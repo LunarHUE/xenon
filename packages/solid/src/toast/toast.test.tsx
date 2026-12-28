@@ -287,3 +287,46 @@ test('Viewport disposes cleanly while expanded by hover', async () => {
   await settle()
   expect(m.getByRole('region', { name: 'Updates' })).not.toHaveAttribute('data-expanded')
 })
+
+test('Title and Description evaluate JSX children once and keep them reactive', async () => {
+  const runs = { title: 0, description: 0 }
+  const Title = (props: { text: string }) => {
+    runs.title++
+    return <strong>{props.text}</strong>
+  }
+  const Description = () => {
+    runs.description++
+    return <span>Details</span>
+  }
+  const [title, setTitle] = createSignal('Saved')
+  const manager = Toast.createManager()
+  const id = manager.add({ title: 'Record title', description: 'Record description' })
+  const m = render(() => (
+    <Toast.Provider manager={manager} duration={0}>
+      <Toast.Viewport>
+        <For each={manager.toasts()}>
+          {(record) => (
+            <Toast.Content toast={record}>
+              <Toast.Title>
+                <Title text={title()} />
+              </Toast.Title>
+              <Toast.Description>
+                <Description />
+              </Toast.Description>
+            </Toast.Content>
+          )}
+        </For>
+      </Toast.Viewport>
+    </Toast.Provider>
+  ))
+  await settle()
+  const root = m.getByRole('group', { name: 'Saved' })
+  const label = root.querySelector('strong')
+  expect(root).toHaveAccessibleDescription('Details')
+  setTitle('Saved again')
+  manager.update(id, { title: 'Unused record title' })
+  await settle()
+  expect(m.getByRole('group', { name: 'Saved again' })).toBe(root)
+  expect(root.querySelector('strong')).toBe(label)
+  expect(runs).toEqual({ title: 1, description: 1 })
+})
