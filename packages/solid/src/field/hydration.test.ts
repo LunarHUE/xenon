@@ -1,46 +1,17 @@
-import { createRequire } from 'node:module'
-import solid from '@solidjs/vite-plugin'
-import { build, type Rolldown } from 'vite'
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { appendServerHtml as append, loadHydrationFixture } from '../../vitest-hydration'
 
 type Fixture = typeof import('./hydration-fixture')
 
 const diagnostics: unknown[][] = []
 let serverFixture: Fixture
-let clientCode: string
+let createClient: () => Fixture
 let dispose: (() => void) | undefined
 
-/**
- * Bundles the fixture with hydration keys for one side. Vitest itself compiles
- * components for client rendering, which cannot claim server markup.
- */
-async function bundle(ssr: boolean): Promise<string> {
-  const entry = './src/field/hydration-fixture.tsx'
-  const result = await build({
-    configFile: false,
-    root: process.cwd(),
-    logLevel: 'silent',
-    plugins: [solid({ ssr: true, refresh: false })],
-    ssr: { noExternal: true },
-    build: ssr
-      ? {
-          write: false,
-          minify: false,
-          ssr: entry,
-          rolldownOptions: { output: { format: 'cjs', codeSplitting: false } },
-        }
-      : { write: false, minify: false, lib: { entry, formats: ['iife'], name: 'fixture' } },
-  })
-  const [{ output }] = [result].flat() as [Rolldown.RolldownOutput]
-  return output[0].code
-}
-
 beforeAll(async () => {
-  const [serverCode, code] = await Promise.all([bundle(true), bundle(false)])
-  clientCode = code
-  const exports = {}
-  new Function('exports', 'require', serverCode)(exports, createRequire(import.meta.url))
-  serverFixture = exports as Fixture
+  const fixture = await loadHydrationFixture<Fixture>('./src/field/hydration-fixture.tsx')
+  serverFixture = fixture.server
+  createClient = fixture.createClient
 })
 beforeEach(() => {
   diagnostics.length = 0
@@ -70,18 +41,6 @@ async function streamFixture(): Promise<{ shell: string; rest: string }> {
   return { shell: chunks[0]!, rest: chunks.slice(1).join('') }
 }
 
-/** Appends streamed HTML the way a parser would, running its inline scripts. */
-function append(root: HTMLElement, html: string) {
-  const template = document.createElement('template')
-  template.innerHTML = html
-  const scripts = [...template.content.querySelectorAll('script')].map((script) => {
-    script.remove()
-    return script.textContent
-  })
-  root.append(template.content)
-  for (const script of scripts) (0, eval)(script)
-}
-
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 const reference = (name: string, attribute: string) =>
   document.querySelector(`[data-ref="${name}"]`)!.getAttribute(attribute)
@@ -95,7 +54,7 @@ for (const arrival of ['before', 'after'] as const) {
     append(root, shell)
     if (arrival === 'before') append(root, rest)
     const nodes = [...document.querySelectorAll('[data-ref]')]
-    const client = new Function(`${clientCode};return fixture`)() as Fixture
+    const client = createClient()
     dispose = client.hydrate(() => client.SuspendedParts({ ready: Promise.resolve('ready') }), root)
     if (arrival === 'after') {
       await settle()

@@ -2,7 +2,7 @@ import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
 import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import { createMemo, omit, onSettled } from 'solid-js'
+import { createMemo, createSignal, isHydrating, omit, onSettled } from 'solid-js'
 
 import { useTabs } from './context'
 import type { TabEntry } from './context'
@@ -138,7 +138,8 @@ export function TabsTab<T extends ValidComponent = 'button'>(props: TabsTabProps
  * {@link hasFocusable}. A selected panel gets tabindex=0 only when that probe is
  * false. A MutationObserver reruns it for child-list changes and WATCHED attributes
  * throughout the subtree, then disconnects on cleanup. It does not observe layout,
- * visibility changes, or shadow content. SSR starts without a probe result.
+ * visibility changes, or shadow content. SSR starts without a probe result, so a
+ * selected panel is served with tabindex=0 and hydration replaces it once probed.
  * The observer captures value at setup; use a stable panel value. ID claims and
  * cached probe results remain in the root after cleanup. Custom hosts must forward
  * props/ref for probing and associations to work.
@@ -150,6 +151,7 @@ export function TabsPanel<T extends ValidComponent = 'div'>(props: TabsPanelProp
   const context = useTabs('Tabs.Panel')
 
   const content = createMemo(() => (props as { children?: JSX.Element }).children)
+  const [hydrating, setHydrating] = createSignal(isHydrating())
   let el: HTMLElement | undefined
   const ref = (node: HTMLElement) => {
     el = node
@@ -157,6 +159,7 @@ export function TabsPanel<T extends ValidComponent = 'div'>(props: TabsPanelProp
   }
 
   onSettled(() => {
+    setHydrating(false)
     if (own.id !== undefined) context.claimId('panel', own.value, own.id)
     const node = el
     if (!node) return
@@ -173,9 +176,15 @@ export function TabsPanel<T extends ValidComponent = 'div'>(props: TabsPanelProp
     return () => observer.disconnect()
   })
 
+  /**
+   * Solid records attributes while hydrating without writing them. Null matches neither
+   * settled tabindex, 0 or undefined, so settling always overwrites the server's value.
+   */
+  const author = () => (hydrating() ? { tabindex: null, ...rest } : { ...rest })
+
   const Host = dynamic(() => (own.as ?? 'div') as ValidComponent)
   return (
-    <Host ref={ref} {...spread(context.panelPart(own.value), { ...rest })}>
+    <Host ref={ref} {...spread(context.panelPart(own.value), author())}>
       {content()}
     </Host>
   )

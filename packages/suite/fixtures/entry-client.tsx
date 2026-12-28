@@ -22,9 +22,11 @@ import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
+import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
 import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
+import { CommandFixture } from './command'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -41,7 +43,9 @@ if (sliderGeometry.some(Boolean)) root.dataset.sliderGeometry = JSON.stringify(s
 const query = new URLSearchParams(location.search)
 hydrate(
   () =>
-    query.has('comboboxChildren') ? (
+    query.has('tabsPanel') ? (
+      <TabsPanelFixture />
+    ) : query.has('comboboxChildren') ? (
       <ComboboxChildrenFixture />
     ) : query.has('suspendedParts') ? (
       <SuspendedParts />
@@ -51,6 +55,8 @@ hydrate(
       <ToastChildrenFixture />
     ) : query.has('selectSsr') ? (
       <SelectSsrFixture variant={query.get('selectSsr') as SelectSsrVariant} />
+    ) : query.has('command') ? (
+      <CommandFixture />
     ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (

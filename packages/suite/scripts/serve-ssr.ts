@@ -51,13 +51,15 @@ const server = createServer((request, response) => {
         renderSsrRegistration,
         renderRadioGroupSsr,
         renderSelectSsr,
+        renderTabsPanel,
+        renderCommand,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
-      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastChildren, stream, then the default fixture. */
+      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastChildren, tabsPanel, command, stream, then the default fixture. */
       const query = new URL(request.url ?? '/', 'http://localhost').searchParams
       /**
        * Buffer the full rendered string before sending a response, including renderStream.
        * Stream selects Solid's streaming renderer, not incremental HTTP transport.
-       * Menu affects only popups; async affects only the server's stream branch.
+       * Menu affects only popups; async affects only the server's stream branch. Command also reads stream.
        */
       const body = (
         query.has('comboboxChildren')
@@ -88,14 +90,18 @@ const server = createServer((request, response) => {
                                 ? renderRoutedDialog()
                                 : query.has('toastChildren')
                                   ? await renderToastChildren(query.has('stream'))
-                                  : query.has('stream')
-                                    ? await renderStream(query.has('async'))
-                                    : query.has('virtualList')
-                                      ? renderVirtualList()
-                                      : query.has('ssrRegistration')
-                                        ? renderSsrRegistration()
-                                        : query.has('radioGroupSsr')
-                                          ? await renderRadioGroupSsr()
+                                  : query.has('tabsPanel')
+                                    ? await renderTabsPanel(query.has('stream'))
+                                    : query.has('command')
+                                      ? await renderCommand(query.has('stream'))
+                                      : query.has('stream')
+                                        ? await renderStream(query.has('async'))
+                                        : query.has('virtualList')
+                                          ? renderVirtualList()
+                                          : query.has('ssrRegistration')
+                                            ? renderSsrRegistration()
+                                            : query.has('radioGroupSsr')
+                                              ? await renderRadioGroupSsr()
                                           : query.has('selectSsr')
                                             ? await renderSelectSsr(
                                                 query.get('selectSsr'),

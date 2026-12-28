@@ -1,7 +1,7 @@
 import { escape, resolveSSRNode, ssrAttribute } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
 
-/** Attribute names eligible for deferred serialization: ID references and roving tab stops. */
+/** Attribute names eligible for deferred serialization: ID references, roving tab stops, and collection state. */
 export type Association =
   | 'id'
   | 'aria-label'
@@ -11,6 +11,12 @@ export type Association =
   | 'aria-controls'
   | 'aria-activedescendant'
   | 'tabindex'
+  | 'aria-selected'
+  | 'aria-disabled'
+  | 'hidden'
+  | 'data-active'
+  | 'data-disabled'
+  | 'data-empty'
 
 /** Solid SSR node fields preserved while finalizing association markers. */
 interface ServerNode {
@@ -38,32 +44,31 @@ export function serverAssociations() {
   // prevents authored markup and independently rendered fields from matching them.
   const namespace = `xenon-field-${crypto.randomUUID()}`
   const attributes = new Map<string, () => string>()
+  const markers = new RegExp(` [a-z-]+="${namespace}-\\d+"`, 'g')
 
   /**
    * Allocates a marker to place in one supported attribute. The reader runs during
    * finalization and must remain valid for later streaming holes. Final values use
    * Solid's attribute escaping/serialization, including omission for undefined.
    */
-  const attribute = (name: Association, read: () => string | undefined): string => {
+  const attribute = (name: Association, read: () => string | boolean | undefined): string => {
     const marker = `${namespace}-${attributes.size}`
     attributes.set(` ${name}="${marker}"`, () => ssrAttribute(name, escape(read(), true)))
     return marker
   }
 
   /**
-   * Resolves SSR output, reads every current association once for this pass, and
-   * replaces exact marker attributes in its template segments. Wraps pending holes
+   * Resolves SSR output and replaces exact marker attributes in its template segments
+   * with their current values, in one scan however many are registered. Wraps pending holes
    * recursively and copies their enumerable annotations; mutates the resolved node.
    */
   const finish = (element: unknown): JSX.Element => {
     // Use Solid's resolver rather than rendering children again or parsing HTML.
     // Preserve its template segments and pending holes so streaming still owns them.
     const node = resolveSSRNode(element) as ServerNode
-    const values = [...attributes].map(([marker, read]) => [marker, read()] as const)
-    node.t = node.t.map((segment) => {
-      for (const [marker, value] of values) segment = segment.replaceAll(marker, () => value)
-      return segment
-    })
+    node.t = node.t.map((segment) =>
+      segment.replace(markers, (marker) => attributes.get(marker)?.() ?? marker)
+    )
     // Retain enumerable annotations carried by Solid's pending functions.
     node.h = node.h.map((hole) => Object.assign(() => finish(hole()), hole))
     return node as unknown as JSX.Element
