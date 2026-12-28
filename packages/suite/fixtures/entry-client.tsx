@@ -20,6 +20,7 @@ import { GroupSsrFixture } from './group-ssr'
 import { VirtualListFixture } from './virtual-list'
 import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
+import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
 
 const root = document.getElementById('app')!
@@ -37,7 +38,9 @@ if (sliderGeometry.some(Boolean)) root.dataset.sliderGeometry = JSON.stringify(s
 const query = new URLSearchParams(location.search)
 hydrate(
   () =>
-    query.has('suspendedParts') ? (
+    query.has('comboboxChildren') ? (
+      <ComboboxChildrenFixture />
+    ) : query.has('suspendedParts') ? (
       <SuspendedParts />
     ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />

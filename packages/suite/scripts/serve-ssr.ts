@@ -45,6 +45,7 @@ const server = createServer((request, response) => {
         renderVirtualList,
         renderFieldLabelToggle,
         renderRoutedDialog,
+        renderComboboxChildren,
         renderSuspendedParts,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
       /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, stream, then the default fixture. */
@@ -55,35 +56,37 @@ const server = createServer((request, response) => {
        * Menu affects only popups; async affects only the server's stream branch.
        */
       const body = (
-        query.has('suspendedParts')
-          ? await renderSuspendedParts()
-          : query.has('fieldLabelToggle')
-            ? renderFieldLabelToggle()
-            : query.has('groupSsr')
-              ? renderGroupSsr()
-              : query.has('utilityCoverage')
-                ? renderUtilityCoverage(
-                    query.get('avatarPolicy') === 'origin' ? 'origin' : 'no-referrer'
-                  )
-                : query.has('calendar')
-                  ? renderCalendar()
-                  : query.has('toast')
-                    ? renderToast()
-                    : query.has('floating')
-                      ? renderFloating()
-                      : query.has('popups')
-                        ? renderPopups(query.has('menu'))
-                        : query.has('positioning')
-                          ? renderPositioning()
-                          : query.has('dialogs')
-                            ? renderDialogs()
-                            : query.has('routedDialog')
-                              ? renderRoutedDialog()
-                              : query.has('stream')
-                                ? await renderStream(query.has('async'))
-                                : query.has('virtualList')
-                                  ? renderVirtualList()
-                                  : render()
+        query.has('comboboxChildren')
+          ? await renderComboboxChildren(query.has('stream'))
+          : query.has('suspendedParts')
+            ? await renderSuspendedParts()
+            : query.has('fieldLabelToggle')
+              ? renderFieldLabelToggle()
+              : query.has('groupSsr')
+                ? renderGroupSsr()
+                : query.has('utilityCoverage')
+                  ? renderUtilityCoverage(
+                      query.get('avatarPolicy') === 'origin' ? 'origin' : 'no-referrer'
+                    )
+                  : query.has('calendar')
+                    ? renderCalendar()
+                    : query.has('toast')
+                      ? renderToast()
+                      : query.has('floating')
+                        ? renderFloating()
+                        : query.has('popups')
+                          ? renderPopups(query.has('menu'))
+                          : query.has('positioning')
+                            ? renderPositioning()
+                            : query.has('dialogs')
+                              ? renderDialogs()
+                              : query.has('routedDialog')
+                                ? renderRoutedDialog()
+                                : query.has('stream')
+                                  ? await renderStream(query.has('async'))
+                                  : query.has('virtualList')
+                                    ? renderVirtualList()
+                                    : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,
