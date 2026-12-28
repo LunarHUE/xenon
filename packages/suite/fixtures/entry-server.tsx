@@ -16,6 +16,7 @@ import { ListboxSsrFixture } from './listbox-ssr'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
+import { ShortcutHints } from './shortcut-hints'
 import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
@@ -186,5 +187,13 @@ export async function renderPagination(stream = false) {
   const html = stream
     ? await renderToStream(() => <PaginationFixture />)
     : renderToString(() => <PaginationFixture />)
+  return generateHydrationScript() + html
+}
+
+/** Render shortcut hints without a platform to detect, through the string or stream renderer. */
+export async function renderShortcutHints(stream = false) {
+  const html = stream
+    ? await renderToStream(() => <ShortcutHints />)
+    : renderToString(() => <ShortcutHints />)
   return generateHydrationScript() + html
 }

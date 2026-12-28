@@ -50,6 +50,7 @@ const server = createServer((request, response) => {
         renderComboboxChildren,
         renderSuspendedParts,
         renderSsrRegistration,
+        renderShortcutHints,
         renderRadioGroupSsr,
         renderSelectSsr,
         renderTabsPanel,
@@ -57,7 +58,7 @@ const server = createServer((request, response) => {
         renderListboxSsr,
         renderPagination,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
-      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastGeneratedIds, toastChildren, tabsPanel, command, pagination, stream, then the default fixture. */
+      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastGeneratedIds, toastChildren, tabsPanel, command, pagination, shortcutHints, stream, then the default fixture. */
       const query = new URL(request.url ?? '/', 'http://localhost').searchParams
       /**
        * Buffer the full rendered string before sending a response, including renderStream.
@@ -103,6 +104,8 @@ const server = createServer((request, response) => {
                                           ? await renderListboxSsr(query.has('stream'))
                                           : query.has('pagination')
                                             ? await renderPagination(query.has('stream'))
+                                            : query.has('shortcutHints')
+                                              ? await renderShortcutHints(query.has('stream'))
                                             : query.has('stream')
                                               ? await renderStream(query.has('async'))
                                               : query.has('virtualList')
