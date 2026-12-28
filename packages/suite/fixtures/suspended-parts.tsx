@@ -2,6 +2,7 @@ import { Loading } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
 import { Menu } from '@xenon-ui/solid/menu'
 import { NumberField } from '@xenon-ui/solid/number-field'
+import { ScrollArea } from '@xenon-ui/solid/scroll-area'
 import { createMemo } from 'solid-js'
 
 /** Suspends its children for 10 ms, so the surrounding shell is serialized without them. */
@@ -20,7 +21,7 @@ function Gate(props: { children: JSX.Element }) {
   return <span data-gate={state()}>{state() ? props.children : null}</span>
 }
 
-/** Parts whose siblings reference a suspended NumberField.Input or Menu.SubTrigger by ID. */
+/** Parts whose siblings reference a suspended or later part by ID. */
 export function SuspendedParts() {
   return (
     <main>
@@ -32,6 +33,20 @@ export function SuspendedParts() {
         <NumberField.IncrementTrigger />
         <NumberField.Label>Quantity</NumberField.Label>
       </NumberField>
+      <ScrollArea type="always">
+        <Suspended>
+          <ScrollArea.Viewport id="messages" aria-label="Messages" style={{ height: '60px' }}>
+            <div style={{ height: '300px' }}>Messages</div>
+          </ScrollArea.Viewport>
+        </Suspended>
+        <ScrollArea.Scrollbar aria-label="Scroll messages" style={{ width: '10px' }} />
+      </ScrollArea>
+      <ScrollArea type="always">
+        <ScrollArea.Scrollbar aria-label="Scroll notes" style={{ width: '10px' }} />
+        <ScrollArea.Viewport id="notes" aria-label="Notes" style={{ height: '60px' }}>
+          <div style={{ height: '300px' }}>Notes</div>
+        </ScrollArea.Viewport>
+      </ScrollArea>
       <Menu defaultOpen>
         <Menu.Trigger>Actions</Menu.Trigger>
         <Menu.Positioner>
