@@ -12,6 +12,7 @@ import { VirtualListFixture } from './virtual-list'
 import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
+import { ListboxSsrFixture } from './listbox-ssr'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
@@ -158,4 +159,12 @@ export function renderSsrRegistration() {
 /** Buffer a stream of radio groups, one of whose checked items arrives after the shell. */
 export async function renderRadioGroupSsr() {
   return generateHydrationScript() + (await renderToStream(() => <RadioGroupSsr />))
+}
+
+/** Render compound listboxes; the stream renderer adds one with a suspended option. */
+export async function renderListboxSsr(stream = false) {
+  const html = stream
+    ? await renderToStream(() => <ListboxSsrFixture suspended />)
+    : renderToString(() => <ListboxSsrFixture />)
+  return generateHydrationScript() + html
 }

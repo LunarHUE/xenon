@@ -21,6 +21,7 @@ import { VirtualListFixture } from './virtual-list'
 import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
+import { ListboxSsrFixture } from './listbox-ssr'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
@@ -55,6 +56,8 @@ hydrate(
       <ToastChildrenFixture />
     ) : query.has('selectSsr') ? (
       <SelectSsrFixture variant={query.get('selectSsr') as SelectSsrVariant} />
+    ) : query.has('listboxSsr') ? (
+      <ListboxSsrFixture suspended={query.has('stream')} />
     ) : query.has('command') ? (
       <CommandFixture />
     ) : query.has('routedDialog') ? (
