@@ -39,6 +39,7 @@ const server = createServer((request, response) => {
         renderPopups,
         renderFloating,
         renderToast,
+        renderToastChildren,
         renderCalendar,
         renderUtilityCoverage,
         renderGroupSsr,
@@ -49,7 +50,7 @@ const server = createServer((request, response) => {
         renderSuspendedParts,
         renderSsrRegistration,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
-      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, stream, then the default fixture. */
+      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastChildren, stream, then the default fixture. */
       const query = new URL(request.url ?? '/', 'http://localhost').searchParams
       /**
        * Buffer the full rendered string before sending a response, including renderStream.
@@ -83,13 +84,15 @@ const server = createServer((request, response) => {
                               ? renderDialogs()
                               : query.has('routedDialog')
                                 ? renderRoutedDialog()
-                                : query.has('stream')
-                                  ? await renderStream(query.has('async'))
-                                  : query.has('virtualList')
-                                    ? renderVirtualList()
-                                    : query.has('ssrRegistration')
-                                      ? renderSsrRegistration()
-                                      : render()
+                                : query.has('toastChildren')
+                                  ? await renderToastChildren(query.has('stream'))
+                                  : query.has('stream')
+                                    ? await renderStream(query.has('async'))
+                                    : query.has('virtualList')
+                                      ? renderVirtualList()
+                                      : query.has('ssrRegistration')
+                                        ? renderSsrRegistration()
+                                        : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,

@@ -1,5 +1,6 @@
 import { Toast } from '@xenon-ui/solid/toast'
-import { For } from 'solid-js'
+import type { JSX } from '@solidjs/web'
+import { For, createSignal } from 'solid-js'
 
 /** Empty request-local manager hydrates before client actions add notifications. */
 export function ToastFixture() {
@@ -21,5 +22,68 @@ export function ToastFixture() {
         </For>
       </Toast.Viewport>
     </Toast.Provider>
+  )
+}
+
+/** Component child used to check that a part accepts more than host elements. */
+function Label(props: { text: string }) {
+  return <em>{props.text}</em>
+}
+
+/** One notification that is already open in the server markup, with authored text parts. */
+function ServerToast(props: { id: string; children: JSX.Element }) {
+  const manager = Toast.createManager()
+  manager.add({ title: 'Record title', description: 'Record description' })
+  return (
+    <Toast.Provider manager={manager} duration={0}>
+      <Toast.Viewport aria-label={`${props.id} notifications`}>
+        <For each={manager.toasts()}>
+          {(item) => (
+            <Toast.Content toast={item} id={props.id}>
+              {props.children}
+            </Toast.Content>
+          )}
+        </For>
+      </Toast.Viewport>
+    </Toast.Provider>
+  )
+}
+
+/** Element, fragment, mixed and component children in server-rendered text parts. */
+export function ToastChildrenFixture() {
+  const [count, setCount] = createSignal(0)
+  return (
+    <>
+      <button id="toast-counter" onClick={() => setCount((value) => value + 1)}>
+        Count {count()}
+      </button>
+      <ServerToast id="element">
+        <Toast.Title>
+          <strong>Element title</strong>
+        </Toast.Title>
+        <Toast.Description>
+          <span>Element description</span>
+        </Toast.Description>
+      </ServerToast>
+      <ServerToast id="fragment">
+        <Toast.Title>
+          <>
+            <b>Fragment</b>
+            <i> title</i>
+          </>
+        </Toast.Title>
+        <Toast.Description>
+          Mixed <strong>description</strong>
+        </Toast.Description>
+      </ServerToast>
+      <ServerToast id="component">
+        <Toast.Title>
+          <Label text="Component title" />
+        </Toast.Title>
+        <Toast.Description>
+          <Label text="Component description" />
+        </Toast.Description>
+      </ServerToast>
+    </>
   )
 }
