@@ -9,6 +9,7 @@
 import { hydrate } from '@solidjs/web'
 import { flush } from 'solid-js'
 import { RoundOne } from './round-one'
+import { DetachedTriggerFixture, type DetachedTriggerFamily } from './detached-trigger'
 import { Dialogs } from './dialogs'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
@@ -29,6 +30,8 @@ import { ShortcutHints } from './shortcut-hints'
 import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
+import { PaginationFixture } from './pagination'
+import { PartChildrenFixture } from './part-children'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -45,7 +48,9 @@ if (sliderGeometry.some(Boolean)) root.dataset.sliderGeometry = JSON.stringify(s
 const query = new URLSearchParams(location.search)
 hydrate(
   () =>
-    query.has('tabsPanel') ? (
+    query.has('pagination') ? (
+      <PaginationFixture />
+    ) : query.has('tabsPanel') ? (
       <TabsPanelFixture />
     ) : query.has('shortcutHints') ? (
       <ShortcutHints />
@@ -65,6 +70,8 @@ hydrate(
       <ListboxSsrFixture suspended={query.has('stream')} />
     ) : query.has('command') ? (
       <CommandFixture />
+    ) : query.has('partChildren') ? (
+      <PartChildrenFixture />
     ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (
@@ -89,6 +96,11 @@ hydrate(
       <PositioningFixture />
     ) : query.has('dialogs') ? (
       <Dialogs />
+    ) : query.has('detachedTrigger') ? (
+      <DetachedTriggerFixture
+        family={query.get('detachedTrigger') as DetachedTriggerFamily}
+        before={query.get('placement') === 'before'}
+      />
     ) : query.has('radioGroupSsr') ? (
       <RadioGroupSsr />
     ) : (

@@ -1,5 +1,6 @@
 import { generateHydrationScript, renderToStream, renderToString } from '@solidjs/web'
 import { RoundOne } from './round-one'
+import { DetachedTriggerFixture, type DetachedTriggerFamily } from './detached-trigger'
 import { Dialogs } from './dialogs'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
@@ -20,6 +21,8 @@ import { ShortcutHints } from './shortcut-hints'
 import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
+import { PaginationFixture } from './pagination'
+import { PartChildrenFixture } from './part-children'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -41,6 +44,16 @@ export function renderPositioning() {
  */
 export function renderDialogs() {
   return generateHydrationScript() + renderToString(() => <Dialogs />)
+}
+
+/** Render an open overlay with a detached trigger, through the string or stream renderer. */
+export async function renderDetachedTrigger(
+  family: DetachedTriggerFamily,
+  before: boolean,
+  stream: boolean
+) {
+  const view = () => <DetachedTriggerFixture family={family} before={before} />
+  return generateHydrationScript() + (stream ? await renderToStream(view) : renderToString(view))
 }
 
 /**
@@ -163,6 +176,12 @@ export async function renderTabsPanel(stream = false) {
   return generateHydrationScript() + html
 }
 
+/** Render parts whose JSX children replace default content, through either renderer. */
+export async function renderPartChildren(stream: boolean) {
+  const view = () => <PartChildrenFixture />
+  return generateHydrationScript() + (stream ? await renderToStream(view) : renderToString(view))
+}
+
 /** Render parts that register with their root during setup, with matching hydration markers. */
 export function renderSsrRegistration() {
   return generateHydrationScript() + renderToString(() => <SsrRegistrationFixture />)
@@ -178,6 +197,14 @@ export async function renderListboxSsr(stream = false) {
   const html = stream
     ? await renderToStream(() => <ListboxSsrFixture suspended />)
     : renderToString(() => <ListboxSsrFixture />)
+  return generateHydrationScript() + html
+}
+
+/** Render Pagination with element and callback children, through the string or stream renderer. */
+export async function renderPagination(stream = false) {
+  const html = stream
+    ? await renderToStream(() => <PaginationFixture />)
+    : renderToString(() => <PaginationFixture />)
   return generateHydrationScript() + html
 }
 

@@ -36,6 +36,7 @@ import type {
   PopoverArrowProps,
   PopoverViewportProps,
 } from '../popover/popover'
+import { renderDetachedTrigger } from '../internal/detached-trigger'
 import { getOverlayHandleContext } from '../internal/overlay-handle'
 import { renderChildren } from '../internal/render-children'
 import { tokens } from '../field/context'
@@ -224,27 +225,29 @@ function TooltipRoot<T extends ValidComponent = 'div', Payload = unknown>(
     'closeOnPress',
     'closeOnEscape'
   )
+  // The provider resolves its children lazily, so it sits inside Popover to attach the
+  // handle while this root renders.
   const content = createMemo(() => (
-    <Context value={context}>
-      <Popover
-        {...rest}
-        ref={(node: HTMLElement) => {
-          rootElement = node
-          setRef(() => (props as { ref?: unknown }).ref, node)
-        }}
-        open={open()}
-        onOpenChange={change}
-        initialFocus={false}
-        restoreFocus={false}
-        closeOnOutside={false}
-        closeOnFocusOutside={false}
-        closeOnEscape={behavior().closeOnEscape}
-      >
-        {(state: PopoverRenderState<Payload>) => (
+    <Popover
+      {...rest}
+      ref={(node: HTMLElement) => {
+        rootElement = node
+        setRef(() => (props as { ref?: unknown }).ref, node)
+      }}
+      open={open()}
+      onOpenChange={change}
+      initialFocus={false}
+      restoreFocus={false}
+      closeOnOutside={false}
+      closeOnFocusOutside={false}
+      closeOnEscape={behavior().closeOnEscape}
+    >
+      {(state: PopoverRenderState<Payload>) => (
+        <Context value={context}>
           <Bridge context={context}>{renderChildren(props.children, state)}</Bridge>
-        )}
-      </Popover>
-    </Context>
+        </Context>
+      )}
+    </Popover>
   ))
   return <>{content()}</>
 }
@@ -296,12 +299,13 @@ export function TooltipTrigger<T extends ValidComponent = 'button', Payload = un
         release()
       })
   }
-  if (handle) createEffect(popup, (value) => (value ? register(value) : undefined))
-  else if (inherited?.popup) onCleanup(register(inherited.popup))
-  onSettled(() => {
-    const value = popup()
-    if (entry.element && value && !untrack(value.trigger)) value.setTrigger(entry.element)
-  })
+  if (!handle) {
+    if (inherited?.popup) onCleanup(register(inherited.popup))
+    onSettled(() => {
+      const value = popup()
+      if (entry.element && value && !untrack(value.trigger)) value.setTrigger(entry.element)
+    })
+  }
   const rest = omit(
     props as Record<string, unknown>,
     'as',
@@ -323,15 +327,21 @@ export function TooltipTrigger<T extends ValidComponent = 'button', Payload = un
       instant: policy?.instant(),
     })
   }
+  const describedBy = () =>
+    tokens(own['aria-describedby'], result().parts.trigger.attrs['aria-describedby'])
+  /** Only the root's own subtree finalizes server markers. */
+  const association = () => {
+    const root = popup()
+    return root && root === inherited?.popup
+      ? root.association('aria-describedby', describedBy)
+      : describedBy()
+  }
   const part = () => ({
     attrs: {
       ...result().parts.trigger.attrs,
       id: entry.id(),
       type: (own.as ?? 'button') === 'button' ? ('button' as const) : undefined,
-      'aria-describedby':
-        popup()?.association('aria-describedby', () =>
-          tokens(own['aria-describedby'], result().parts.trigger.attrs['aria-describedby'])
-        ) ?? own['aria-describedby'],
+      'aria-describedby': association(),
     },
     on: {
       pointerenter(event: PointerEvent) {
@@ -367,7 +377,7 @@ export function TooltipTrigger<T extends ValidComponent = 'button', Payload = un
     if (entry.element) entries.delete(entry.element)
   })
   const Host = dynamic(() => own.as ?? 'button')
-  return (
+  const view = () => (
     <Host
       {...spread(part(), { ...rest })}
       ref={(node: HTMLElement) => {
@@ -379,6 +389,7 @@ export function TooltipTrigger<T extends ValidComponent = 'button', Payload = un
       {own.children}
     </Host>
   )
+  return handle ? renderDetachedTrigger(popup, register, view) : view()
 }
 /** Positions the tooltip while allowing pointer input through a non-hoverable surface. */
 export function TooltipPositioner(props: TooltipPositionerProps): JSX.Element {

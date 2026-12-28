@@ -32,6 +32,7 @@ import type {
   PopoverRenderState,
   PopoverContentProps,
 } from '../popover/popover'
+import { renderDetachedTrigger } from '../internal/detached-trigger'
 import { getOverlayHandleContext } from '../internal/overlay-handle'
 import { renderChildren } from '../internal/render-children'
 import { spread } from '../spread'
@@ -210,6 +211,7 @@ export function HoverCardTrigger<T extends ValidComponent = 'a', Payload = unkno
   const register = (value: Context) => {
     value.entries.add(entry)
     const release = value.root.registerTrigger(entry)
+    if (entry.element && !untrack(value.root.trigger)) value.root.setTrigger(entry.element)
     return () => {
       value.entries.delete(entry)
       if (!isServer && untrack(value.root.trigger) === entry.element) {
@@ -219,14 +221,7 @@ export function HoverCardTrigger<T extends ValidComponent = 'a', Payload = unkno
       release()
     }
   }
-  if (handle)
-    createEffect(context, (value) => {
-      if (!value) return
-      const release = register(value)
-      if (entry.element && !untrack(value.root.trigger)) value.root.setTrigger(entry.element)
-      return release
-    })
-  else {
+  if (!handle) {
     onCleanup(register(inherited!))
     onSettled(() => {
       if (entry.element && !untrack(inherited!.root.trigger))
@@ -245,6 +240,10 @@ export function HoverCardTrigger<T extends ValidComponent = 'a', Payload = unkno
   const attributes = () => {
     const current = context()
     const root = current?.root
+    const controls = () =>
+      root?.activeTrigger(entry) && root.result().state.open
+        ? (root.result().parts.content.attrs.id as string | undefined)
+        : undefined
     const part = hoverCard({
       open: root?.result().state.open,
       current: root?.activeTrigger(entry) ?? false,
@@ -257,11 +256,11 @@ export function HoverCardTrigger<T extends ValidComponent = 'a', Payload = unkno
       {
         attrs: {
           ...part.attrs,
-          'aria-controls': root?.association('aria-controls', () =>
-            root.activeTrigger(entry) && root.result().state.open
-              ? (root.result().parts.content.attrs.id as string | undefined)
-              : undefined
-          ),
+          // Only the root's own subtree finalizes server markers.
+          'aria-controls':
+            root && current === inherited
+              ? root.association('aria-controls', controls)
+              : controls(),
         },
         on: {
           pointerenter: (event) => context()?.intent.triggerEnter(event),
@@ -278,7 +277,7 @@ export function HoverCardTrigger<T extends ValidComponent = 'a', Payload = unkno
     )
   }
   const Host = dynamic(() => props.as ?? 'a')
-  return (
+  const view = () => (
     <Host
       {...attributes()}
       ref={(element: HTMLElement) => {
@@ -289,6 +288,7 @@ export function HoverCardTrigger<T extends ValidComponent = 'a', Payload = unkno
       {props.children}
     </Host>
   )
+  return handle ? renderDetachedTrigger(context, register, view) : view()
 }
 
 /** Hoverable focus region inside Positioner. It never takes focus automatically. */

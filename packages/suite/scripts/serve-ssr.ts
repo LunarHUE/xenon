@@ -35,6 +35,7 @@ const server = createServer((request, response) => {
         render,
         renderStream,
         renderDialogs,
+        renderDetachedTrigger,
         renderPositioning,
         renderPopups,
         renderFloating,
@@ -53,11 +54,13 @@ const server = createServer((request, response) => {
         renderShortcutHints,
         renderRadioGroupSsr,
         renderSelectSsr,
+        renderPartChildren,
         renderTabsPanel,
         renderCommand,
         renderListboxSsr,
+        renderPagination,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
-      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastGeneratedIds, toastChildren, tabsPanel, command, shortcutHints, stream, then the default fixture. */
+      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastGeneratedIds, toastChildren, tabsPanel, command, pagination, shortcutHints, stream, then the default fixture. */
       const query = new URL(request.url ?? '/', 'http://localhost').searchParams
       /**
        * Buffer the full rendered string before sending a response, including renderStream.
@@ -101,22 +104,34 @@ const server = createServer((request, response) => {
                                         ? await renderCommand(query.has('stream'))
                                         : query.has('listboxSsr')
                                           ? await renderListboxSsr(query.has('stream'))
-                                          : query.has('shortcutHints')
-                                            ? await renderShortcutHints(query.has('stream'))
-                                            : query.has('stream')
-                                              ? await renderStream(query.has('async'))
-                                              : query.has('virtualList')
-                                                ? renderVirtualList()
-                                                : query.has('ssrRegistration')
-                                                  ? renderSsrRegistration()
-                                                  : query.has('radioGroupSsr')
-                                                    ? await renderRadioGroupSsr()
-                                                    : query.has('selectSsr')
-                                                      ? await renderSelectSsr(
-                                                          query.get('selectSsr'),
-                                                          query.get('mode') === 'stream'
-                                                        )
-                                                      : render()
+                                          : query.has('pagination')
+                                            ? await renderPagination(query.has('stream'))
+                                            : query.has('shortcutHints')
+                                              ? await renderShortcutHints(query.has('stream'))
+                                              : query.has('stream')
+                                                ? await renderStream(query.has('async'))
+                                                : query.has('virtualList')
+                                                  ? renderVirtualList()
+                                                  : query.has('ssrRegistration')
+                                                    ? renderSsrRegistration()
+                                                    : query.has('radioGroupSsr')
+                                                      ? await renderRadioGroupSsr()
+                                                      : query.has('selectSsr')
+                                                        ? await renderSelectSsr(
+                                                            query.get('selectSsr'),
+                                                            query.get('mode') === 'stream'
+                                                          )
+                                                        : query.has('partChildren')
+                                                          ? await renderPartChildren(
+                                                              query.get('mode') === 'stream'
+                                                            )
+                                                          : query.has('detachedTrigger')
+                                                            ? await renderDetachedTrigger(
+                                                                query.get('detachedTrigger'),
+                                                                query.get('placement') === 'before',
+                                                                query.get('mode') === 'stream'
+                                                              )
+                                                            : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,
