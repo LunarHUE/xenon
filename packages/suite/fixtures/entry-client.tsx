@@ -13,7 +13,7 @@ import { Dialogs } from './dialogs'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
-import { ToastChildrenFixture, ToastFixture } from './toast'
+import { ToastChildrenFixture, ToastFixture, ToastGeneratedIdsFixture } from './toast'
 import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
@@ -52,6 +52,8 @@ hydrate(
       <SuspendedParts />
     ) : query.has('ssrRegistration') ? (
       <SsrRegistrationFixture />
+    ) : query.has('toastGeneratedIds') ? (
+      <ToastGeneratedIdsFixture />
     ) : query.has('toastChildren') ? (
       <ToastChildrenFixture />
     ) : query.has('selectSsr') ? (

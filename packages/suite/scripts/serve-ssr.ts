@@ -40,6 +40,7 @@ const server = createServer((request, response) => {
         renderFloating,
         renderToast,
         renderToastChildren,
+        renderToastGeneratedIds,
         renderCalendar,
         renderUtilityCoverage,
         renderGroupSsr,
@@ -55,7 +56,7 @@ const server = createServer((request, response) => {
         renderCommand,
         renderListboxSsr,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
-      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastChildren, tabsPanel, command, stream, then the default fixture. */
+      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastGeneratedIds, toastChildren, tabsPanel, command, stream, then the default fixture. */
       const query = new URL(request.url ?? '/', 'http://localhost').searchParams
       /**
        * Buffer the full rendered string before sending a response, including renderStream.
@@ -89,28 +90,30 @@ const server = createServer((request, response) => {
                               ? renderDialogs()
                               : query.has('routedDialog')
                                 ? renderRoutedDialog()
-                                : query.has('toastChildren')
-                                  ? await renderToastChildren(query.has('stream'))
-                                  : query.has('tabsPanel')
-                                    ? await renderTabsPanel(query.has('stream'))
-                                    : query.has('command')
-                                      ? await renderCommand(query.has('stream'))
-                                      : query.has('listboxSsr')
-                                        ? await renderListboxSsr(query.has('stream'))
-                                      : query.has('stream')
-                                        ? await renderStream(query.has('async'))
-                                        : query.has('virtualList')
-                                          ? renderVirtualList()
-                                          : query.has('ssrRegistration')
-                                            ? renderSsrRegistration()
-                                            : query.has('radioGroupSsr')
-                                              ? await renderRadioGroupSsr()
-                                          : query.has('selectSsr')
-                                            ? await renderSelectSsr(
-                                                query.get('selectSsr'),
-                                                query.get('mode') === 'stream'
-                                              )
-                                            : render()
+                                : query.has('toastGeneratedIds')
+                                  ? await renderToastGeneratedIds(query.has('stream'))
+                                  : query.has('toastChildren')
+                                    ? await renderToastChildren(query.has('stream'))
+                                    : query.has('tabsPanel')
+                                      ? await renderTabsPanel(query.has('stream'))
+                                      : query.has('command')
+                                        ? await renderCommand(query.has('stream'))
+                                        : query.has('listboxSsr')
+                                          ? await renderListboxSsr(query.has('stream'))
+                                          : query.has('stream')
+                                            ? await renderStream(query.has('async'))
+                                            : query.has('virtualList')
+                                              ? renderVirtualList()
+                                              : query.has('ssrRegistration')
+                                                ? renderSsrRegistration()
+                                                : query.has('radioGroupSsr')
+                                                  ? await renderRadioGroupSsr()
+                                                  : query.has('selectSsr')
+                                                    ? await renderSelectSsr(
+                                                        query.get('selectSsr'),
+                                                        query.get('mode') === 'stream'
+                                                      )
+                                                    : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,

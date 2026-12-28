@@ -87,3 +87,65 @@ export function ToastChildrenFixture() {
     </>
   )
 }
+
+/** Viewport whose text parts derive their IDs from each record's generated ID. */
+function DerivedIds(props: { label: string }) {
+  const manager = Toast.useManager()
+  const [ids, setIds] = createSignal('')
+  return (
+    <>
+      <button
+        onClick={() =>
+          setIds(
+            manager
+              .toasts()
+              .map((item) => item.id)
+              .join(' ')
+          )
+        }
+      >
+        Read {props.label} IDs
+      </button>
+      <button onClick={() => manager.update(manager.toasts()[0]!.id, { title: 'Updated' })}>
+        Update {props.label}
+      </button>
+      <output aria-label={`${props.label} IDs`}>{ids()}</output>
+      <Toast.Viewport aria-label={props.label}>
+        <For each={manager.toasts()}>
+          {(item) => (
+            <Toast.Content toast={item}>
+              <Toast.Title id={`${item.id}-title`} />
+              <Toast.Description id={`${item.id}-description`} />
+              <Toast.Close>Dismiss</Toast.Close>
+            </Toast.Content>
+          )}
+        </For>
+      </Toast.Viewport>
+    </>
+  )
+}
+
+/** Adds a notification to the provider-local manager while the tree is being created. */
+function AddDuringSetup(props: { children: JSX.Element }) {
+  Toast.useManager().add({ title: 'Welcome', description: 'Provider manager' })
+  return <>{props.children}</>
+}
+
+/** Notifications without author IDs, already open in the server markup. */
+export function ToastGeneratedIdsFixture() {
+  const manager = Toast.createManager()
+  manager.add({ title: 'First', description: 'Earlier notification' })
+  manager.add({ title: 'Second', description: 'Latest notification' })
+  return (
+    <>
+      <Toast.Provider manager={manager} duration={0}>
+        <DerivedIds label="external" />
+      </Toast.Provider>
+      <Toast.Provider duration={0}>
+        <AddDuringSetup>
+          <DerivedIds label="local" />
+        </AddDuringSetup>
+      </Toast.Provider>
+    </>
+  )
+}
