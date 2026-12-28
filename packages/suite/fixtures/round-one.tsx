@@ -18,6 +18,7 @@ import { Show, createSignal } from 'solid-js'
 import { NumericFixture } from './numeric'
 
 import { NestedFields } from './nested-fields'
+import { AsyncChildren } from './async-children'
 import { StreamingField } from './streaming-field'
 
 export function RoundOne(props: { asyncContent?: boolean } = {}) {
@@ -29,6 +30,7 @@ export function RoundOne(props: { asyncContent?: boolean } = {}) {
       <NumericFixture />
       <Show when={props.asyncContent}>
         <StreamingField />
+        <AsyncChildren />
       </Show>
       <Button onClick={() => setCount(count() + 1)}>Count {count()}</Button>
       <Field invalid>

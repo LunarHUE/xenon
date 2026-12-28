@@ -2,6 +2,8 @@ import type { AnyPart, PresenceStatus } from '@xenon-ui/core'
 import type { CollapsibleIds } from '@xenon-ui/core'
 import { createContext, useContext } from 'solid-js'
 
+import type { ClaimPartId } from '../internal/part-id'
+
 /** Stable item identity and live state shared by root and parts. */
 export interface AccordionEntry {
   /** Selection identity captured once by Accordion.Item. Use unique values. */
@@ -14,10 +16,10 @@ export interface AccordionEntry {
   status: () => PresenceStatus
   /** Current trigger and panel association IDs. */
   ids: () => CollapsibleIds
-  /** Sets the trigger ID; undefined restores the generated fallback. */
-  setTriggerId: (id: string | undefined) => void
-  /** Sets the panel ID; undefined restores the generated fallback. */
-  setPanelId: (id: string | undefined) => void
+  /** Keeps the trigger ID equal to the author's; undefined restores the generated fallback. */
+  claimTriggerId: ClaimPartId
+  /** Keeps the panel ID equal to the author's; undefined restores the generated fallback. */
+  claimPanelId: ClaimPartId
 }
 
 /** Root registration and part-generation contracts. */

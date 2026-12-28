@@ -227,11 +227,44 @@ Cross-cutting, and binding on everything built after this point.
   pending functions are preserved rather than reparsing the output or rendering
   user children twice. This adapter depends on the installed Solid SSR node
   representation and is covered by string, stream and hydration regressions.
+- A suspended `<Loading>` boundary streams its content as a separate fragment,
+  which never passes through the component that created the markers in it. When
+  that component finishes, `internal/server-attributes.ts` wraps the `resolve` and
+  `ssr` functions on the render's `sharedConfig.context`, which boundaries
+  serialize through, and replaces the remaining markers there. The wrapper goes
+  on once per render. Field, Resizable and every overlay share this code.
 - Custom `as` components receive real association prop values, not markers,
   because they may inspect or merge them. Their forward references, and metadata
   introduced after an asynchronous boundary has already streamed, still require
-  explicit author IDs. This finalization applies to synchronously rendered
-  native hosts; it is not a general deferred-attribute API for Solid.
+  explicit author IDs. This finalization applies to native hosts; it is not a
+  general deferred-attribute API for Solid.
+- ScrollArea serializes the generated viewport ID instead of a marker, then
+  replaces it with the author ID. A Scrollbar can sit in a boundary that streams
+  separately, where only markers are replaced, and the generated ID is still
+  right there for a Viewport without an author ID.
+- NumberField, Menu and ScrollArea repair references to a part that suspends while
+  the shell streams. The server can only write the fallback ID there, and Solid skips
+  attribute writes while it hydrates, so a client value that is right on the
+  first read never reaches the DOM. `createHydratedReference` reads undefined
+  until hydration settles, so the live ID arrives as a change and is written.
+- Listbox with option children defers its root's tab stop, `aria-activedescendant`
+  and `data-empty` with the same markers. Its options never use markers, because
+  content in a `Loading` boundary streams after the root is finalized. Each one
+  decides whether it is active as it renders, expecting the requested and selected
+  values to follow. When such a value is disabled or never renders, the root keeps
+  the tab stop until hydration. Options hold back their active attributes while
+  hydrating, which clears a wrong active option from a shell streamed before an
+  earlier option resolved.
+- `createShortcut` and `useShortcuts` use `createHydratedReference` for the
+  shortcut registry, platform and keyboard layout, which the server does not
+  have. Until hydration settles, hints keep the server's defaults, `active` is
+  false and `list` is empty. Keys work as soon as their component hydrates.
+- A trigger connected through `createHandle()` registers with its root while it
+  renders on the server and reads associations directly, because the root only
+  finalizes markers inside its own subtree. A trigger written before the root
+  defers its view until the enclosing template resolves. If that template
+  resolves first, as an earlier component with its own host does, the server
+  writes the closed state and hydration corrects it.
 
 ## Decisions taken for the toggle family
 
@@ -278,6 +311,12 @@ Cross-cutting, and binding on everything built after this point.
   browser does not treat the inputs as a group and native arrow selection
   stops working. The cost is that an unnamed native group does contribute an
   entry on submit.
+- Items register while rendering on the server, so disabled items are disabled
+  in the markup. Native radios get no server `tabindex`, since the browser
+  already gives a named group one tab stop. Buttons and generic elements get
+  the engine's roving stop, resolved after every sibling has registered. A
+  custom component receives a real value from the items before it, so one
+  earlier item can stay tabbable until hydration.
 - Arrow navigation starts from the radio that received the key, not from the
   selected value. The two come apart under readonly and under a fixed
   controlled value.

@@ -21,7 +21,11 @@ export function ToastTitle<T extends ValidComponent = 'div'>(
 ): JSX.Element {
   const context = useToastContent('Title')
   const own = props as ToastTitleProps<'div'>
-  const content = () => (own.children === undefined ? context.record().title : own.children)
+  // JSX children are created on every read, and the ID reader below runs outside this owner.
+  const content = createMemo(() => {
+    const children = own.children
+    return children === undefined ? context.record().title : children
+  })
   const id = () => (own.id === false ? undefined : (own.id ?? context.id('title')))
   onCleanup(
     context.register('title', () =>
@@ -42,7 +46,11 @@ export function ToastDescription<T extends ValidComponent = 'div'>(
 ): JSX.Element {
   const context = useToastContent('Description')
   const own = props as ToastDescriptionProps<'div'>
-  const content = () => (own.children === undefined ? context.record().description : own.children)
+  // JSX children are created on every read, and the ID reader below runs outside this owner.
+  const content = createMemo(() => {
+    const children = own.children
+    return children === undefined ? context.record().description : children
+  })
   const id = () => (own.id === false ? undefined : (own.id ?? context.id('description')))
   onCleanup(
     context.register('description', () =>
@@ -73,9 +81,8 @@ export function ToastAction<T extends ValidComponent = 'button'>(
   const context = useToastContent('Action')
   const own = props as ToastActionProps<'button'>
   const rest = omit(props as Record<string, unknown>, 'children', 'closeOnAction')
-  const children = createMemo(() =>
-    own.children === undefined ? context.record().action?.label : own.children
-  )
+  // Each read of the children getter creates JSX children again.
+  const children = createMemo(() => own.children)
   const attributes = () =>
     spread(
       {
@@ -90,8 +97,10 @@ export function ToastAction<T extends ValidComponent = 'button'>(
       rest
     )
   return (
-    <Show when={own.children !== undefined || context.record().action != null}>
-      <Button {...attributes()}>{children()}</Button>
+    <Show when={children() !== undefined || context.record().action != null}>
+      <Button {...attributes()}>
+        {children() === undefined ? context.record().action?.label : children()}
+      </Button>
     </Show>
   )
 }

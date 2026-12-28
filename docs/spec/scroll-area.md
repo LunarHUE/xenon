@@ -14,7 +14,9 @@ wrapper; geometry uses the track's client dimensions.
 
 The viewport is a named region with a tab stop when either axis overflows.
 Custom tracks are named scrollbar widgets linked to the viewport through
-`aria-controls`, including an updated author viewport ID. Their range is 0..100.
+`aria-controls`, including an updated author viewport ID. Server HTML holds the
+author ID in either part order. If the viewport suspends while the shell streams,
+hydration corrects the reference. Their range is 0..100.
 A vertical track relies on the role's default orientation. Horizontal offsets,
 thumb movement and arrow keys follow physical left/right coordinates in RTL.
 

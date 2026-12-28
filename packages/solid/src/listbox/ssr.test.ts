@@ -2,10 +2,13 @@ import solid from '@solidjs/vite-plugin'
 import { createServer, type ViteDevServer } from 'vite'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { getListboxItemId } from '@xenon-ui/core/listbox'
+import type { CompoundListboxCase } from './ssr-fixture'
 
 let server: ViteDevServer
 let fixture: {
   renderListbox(): string
+  renderCompoundListbox(name: CompoundListboxCase): string
+  renderStreamedListbox(): Promise<string>
   renderCheckboxGroup(): string
   renderSelect(): string
   renderCombobox(): string
@@ -35,6 +38,69 @@ test('SSR preserves custom Listbox base IDs, distinct values, and initial select
   ])
   expect(options[0]!.getAttribute('aria-selected')).toBe('true')
   expect(options[1]!.getAttribute('aria-selected')).toBe('false')
+})
+
+/** Collection-dependent attributes of the server-rendered root and its options. */
+function describeListbox(html: string) {
+  expect(html).not.toContain('xenon-field-')
+  const document = new DOMParser().parseFromString(html, 'text/html')
+  const root = document.querySelector('[role=listbox]')!
+  const options = Array.from(root.querySelectorAll('[role=option]'))
+  const values = (selector: string) =>
+    options.filter((option) => option.matches(selector)).map((option) => option.textContent)
+  return {
+    empty: root.hasAttribute('data-empty'),
+    rootTabindex: root.getAttribute('tabindex'),
+    activeDescendant: root.getAttribute('aria-activedescendant'),
+    tabStops: values('[tabindex="0"]'),
+    highlighted: values('[data-highlighted]'),
+    disabled: values('[aria-disabled=true][data-disabled]'),
+  }
+}
+const compound = {
+  empty: false,
+  rootTabindex: '-1',
+  activeDescendant: null,
+  tabStops: ['free'],
+  highlighted: ['free'],
+  disabled: ['pro'],
+}
+test.each<[CompoundListboxCase, object]>([
+  ['children', compound],
+  ['items', compound],
+  ['selected', { ...compound, tabStops: ['team'], highlighted: ['team'] }],
+  // Options before a disabled selection cannot know it is disabled, so the root is the tab stop.
+  ['disabled-selected', { ...compound, rootTabindex: '0', tabStops: [], highlighted: [] }],
+  ['nested', compound],
+  [
+    'virtual-focus',
+    {
+      ...compound,
+      rootTabindex: '0',
+      activeDescendant: getListboxItemId('plans', 'free'),
+      tabStops: [],
+    },
+  ],
+  ['disabled', { ...compound, tabStops: [], highlighted: [], disabled: ['free', 'pro', 'team'] }],
+  ['multiple', { ...compound, tabStops: ['team'], highlighted: ['team'] }],
+  ['custom-items', compound],
+  // A custom root reads its attributes before its options render.
+  ['custom-root', { ...compound, empty: true, rootTabindex: '0' }],
+  [
+    'empty',
+    { ...compound, empty: true, rootTabindex: '0', tabStops: [], highlighted: [], disabled: [] },
+  ],
+])('SSR Listbox describes its rendered options: %s', (name, expected) => {
+  expect(describeListbox(fixture.renderCompoundListbox(name))).toEqual(expected)
+})
+test('SSR Listbox describes options streamed from a suspended boundary', async () => {
+  const html = await fixture.renderStreamedListbox()
+  for (const value of ['trial', 'late']) expect(html).toContain(`data-value="${value}"`)
+  expect(describeListbox(html)).toEqual({
+    ...compound,
+    tabStops: ['trial'],
+    highlighted: ['trial'],
+  })
 })
 test('SSR resolves CheckboxGroup custom label and description associations before hydration', () => {
   const document = new DOMParser().parseFromString(fixture.renderCheckboxGroup(), 'text/html')

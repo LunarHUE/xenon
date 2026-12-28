@@ -71,7 +71,8 @@ against.
 ### SSR and hydration
 
 - [ ] `shortcuts.ssr.1` Given server rendering, then `createShortcut` registers nothing, `active` is false, and `keys` uses the non-Apple tokens. [xenon]
-- [ ] `shortcuts.ssr.2` Given hydration on an Apple client after a server render, then hint text that differs from the server (`Ctrl` versus `⌘`) does not break hydration of the surrounding markup. (decision needed) [xenon]
+- [ ] `shortcuts.ssr.2` Given hydration on an Apple client after a server render, then the handle keeps the server's `Ctrl` forms while hydrating, `keys`, `label` and `ariaKeyshortcuts` switch to the Apple forms once hydration settles, and the surrounding server markup is kept. [xenon]
+- [ ] `shortcuts.ssr.3` Given hydration after a server render, then `active` stays false and `useShortcuts().list()` stays empty while hydrating, as on the server, and both show the live bindings once hydration settles, including bindings another root registered earlier. [xenon]
 
 ### Accessibility tooling
 
@@ -97,4 +98,3 @@ against.
 - User-customisable keymaps and recorders.
 - The command palette.
 - `<kbd>` rendering and styling, which belong to `solid-ui`.
-- Hydration of platform-specific hint text (`shortcuts.ssr.2`). Either render a neutral form on the server and swap after hydration, or accept the text mismatch.

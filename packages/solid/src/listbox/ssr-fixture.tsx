@@ -1,4 +1,6 @@
-import { renderToString } from '@solidjs/web'
+import { Loading, renderToStream, renderToString } from '@solidjs/web'
+import type { JSX } from '@solidjs/web'
+import { createMemo } from 'solid-js'
 import { Listbox } from './listbox'
 import { CheckboxGroup } from '../checkbox-group/checkbox-group'
 import { Field } from '../field/field'
@@ -9,6 +11,99 @@ export function renderListbox() {
     <Listbox id="custom-list" defaultValue="a b" aria-label="Letters">
       <Listbox.Item value="a b">A B</Listbox.Item>
       <Listbox.Item value="a-b">A-B</Listbox.Item>
+    </Listbox>
+  ))
+}
+const plans = [{ value: 'free' }, { value: 'pro', disabled: true }, { value: 'team' }]
+function Plans(props: { as?: (props: JSX.HTMLAttributes<HTMLDivElement>) => JSX.Element }) {
+  return (
+    <>
+      <Listbox.Item as={props.as} value="free">
+        free
+      </Listbox.Item>
+      <Listbox.Item as={props.as} value="pro" disabled>
+        pro
+      </Listbox.Item>
+      <Listbox.Item as={props.as} value="team">
+        team
+      </Listbox.Item>
+    </>
+  )
+}
+function Host(props: JSX.HTMLAttributes<HTMLDivElement>) {
+  return <div {...props} />
+}
+const compound = {
+  children: () => (
+    <Listbox aria-label="Plan">
+      <Plans />
+    </Listbox>
+  ),
+  items: () => (
+    <Listbox aria-label="Plan" items={plans}>
+      <Plans />
+    </Listbox>
+  ),
+  selected: () => (
+    <Listbox aria-label="Plan" defaultValue="team">
+      <Plans />
+    </Listbox>
+  ),
+  multiple: () => (
+    <Listbox aria-label="Plan" selectionMode="multiple" defaultValue={['pro', 'team']}>
+      <Plans />
+    </Listbox>
+  ),
+  'disabled-selected': () => (
+    <Listbox aria-label="Plan" defaultValue="pro">
+      <Plans />
+    </Listbox>
+  ),
+  nested: () => (
+    <Listbox aria-label="Plan">
+      <div>{plans.length > 0 && <Plans />}</div>
+    </Listbox>
+  ),
+  'virtual-focus': () => (
+    <Listbox id="plans" aria-label="Plan" virtualFocus>
+      <Plans />
+    </Listbox>
+  ),
+  disabled: () => (
+    <Listbox aria-label="Plan" disabled>
+      <Plans />
+    </Listbox>
+  ),
+  'custom-items': () => (
+    <Listbox aria-label="Plan">
+      <Plans as={Host} />
+    </Listbox>
+  ),
+  'custom-root': () => (
+    <Listbox as={Host} aria-label="Plan">
+      <Plans />
+    </Listbox>
+  ),
+  empty: () => <Listbox aria-label="Plan" />,
+}
+export type CompoundListboxCase = keyof typeof compound
+/** Renders attributes that depend on options declared as children. */
+export function renderCompoundListbox(name: CompoundListboxCase) {
+  return renderToString(compound[name])
+}
+function Late() {
+  const text = createMemo(async () => await Promise.resolve('late'))
+  return <Listbox.Item value={text()}>{text()}</Listbox.Item>
+}
+/** Streams a listbox whose first options sit in a boundary that suspends. */
+export async function renderStreamedListbox() {
+  return await renderToStream(() => (
+    <Listbox aria-label="Plan">
+      <Loading fallback={<span>Loading</span>}>
+        <Listbox.Item value="trial">trial</Listbox.Item>
+        <Late />
+      </Loading>
+      <Plans />
     </Listbox>
   ))
 }

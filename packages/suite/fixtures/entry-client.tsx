@@ -9,17 +9,32 @@
 import { hydrate } from '@solidjs/web'
 import { flush } from 'solid-js'
 import { RoundOne } from './round-one'
+import { DetachedTriggerFixture, type DetachedTriggerFamily } from './detached-trigger'
 import { Dialogs } from './dialogs'
+import { DialogControlsFixture } from './dialog-controls'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
-import { ToastFixture } from './toast'
+import { ToastChildrenFixture, ToastFixture, ToastGeneratedIdsFixture } from './toast'
 import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
 import { VirtualListFixture } from './virtual-list'
 import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
+import { ComboboxChildrenFixture } from './combobox-children'
+import { ListboxSsrFixture } from './listbox-ssr'
+import { StreamingLoading } from './streaming-loading'
+import { SuspendedParts } from './suspended-parts'
+import { TabsPanelFixture } from './tabs-panel'
+import { SsrRegistrationFixture } from './ssr-registration'
+import { ShortcutHints } from './shortcut-hints'
+import { RadioGroupSsr } from './radio-group-ssr'
+import { PartIdsFixture } from './part-ids'
+import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
+import { CommandFixture } from './command'
+import { PaginationFixture } from './pagination'
+import { PartChildrenFixture } from './part-children'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -36,7 +51,33 @@ if (sliderGeometry.some(Boolean)) root.dataset.sliderGeometry = JSON.stringify(s
 const query = new URLSearchParams(location.search)
 hydrate(
   () =>
-    query.has('routedDialog') ? (
+    query.has('pagination') ? (
+      <PaginationFixture />
+    ) : query.has('tabsPanel') ? (
+      <TabsPanelFixture />
+    ) : query.has('shortcutHints') ? (
+      <ShortcutHints />
+    ) : query.has('comboboxChildren') ? (
+      <ComboboxChildrenFixture />
+    ) : query.has('suspendedParts') ? (
+      <SuspendedParts />
+    ) : query.has('ssrRegistration') ? (
+      <SsrRegistrationFixture />
+    ) : query.has('toastGeneratedIds') ? (
+      <ToastGeneratedIdsFixture />
+    ) : query.has('toastChildren') ? (
+      <ToastChildrenFixture />
+    ) : query.has('selectSsr') ? (
+      <SelectSsrFixture variant={query.get('selectSsr') as SelectSsrVariant} />
+    ) : query.has('listboxSsr') ? (
+      <ListboxSsrFixture suspended={query.has('stream')} />
+    ) : query.has('command') ? (
+      <CommandFixture />
+    ) : query.has('partChildren') ? (
+      <PartChildrenFixture />
+    ) : query.has('partIds') ? (
+      <PartIdsFixture />
+    ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (
       <FieldLabelToggle />
@@ -60,6 +101,23 @@ hydrate(
       <PositioningFixture />
     ) : query.has('dialogs') ? (
       <Dialogs />
+    ) : query.has('dialogControls') ? (
+      <DialogControlsFixture
+        family={query.get('dialogControls')!}
+        viewport={query.has('viewport')}
+      />
+    ) : query.has('detachedTrigger') ? (
+      <DetachedTriggerFixture
+        family={query.get('detachedTrigger') as DetachedTriggerFamily}
+        before={query.get('placement') === 'before'}
+      />
+    ) : query.has('radioGroupSsr') ? (
+      <RadioGroupSsr />
+    ) : query.has('streamingLoading') ? (
+      <StreamingLoading
+        scene={query.get('streamingLoading')!}
+        boundary={query.get('boundary') ?? 'late'}
+      />
     ) : (
       <RoundOne asyncContent={query.has('async')} />
     ),

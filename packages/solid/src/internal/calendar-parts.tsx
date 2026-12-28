@@ -10,6 +10,17 @@ import { CalendarGridContext, useCalendarContext, useCalendarMonth } from './cal
 import type { CalendarDayEntry } from './calendar-context'
 import type { CalendarHostProps } from './calendar-types'
 
+/**
+ * Reads a part's children, or its default content when they are omitted. Each read
+ * of the children getter creates JSX children again, so the memo reads it once.
+ */
+function createContent(props: { children?: JSX.Element }, fallback: () => JSX.Element) {
+  return createMemo(() => {
+    const children = props.children
+    return children === undefined ? fallback() : children
+  })
+}
+
 /** Header layout attributes. This wrapper adds no accessibility role. */
 export type CalendarHeaderProps<As extends ValidComponent = 'div'> = CalendarHostProps<As>
 /** Groups the month heading and paging buttons without imposing layout. */
@@ -33,10 +44,11 @@ export function CalendarHeading<As extends ValidComponent = 'h2'>(
   const id = () => (own.id === false ? undefined : (own.id ?? context.headingId()))
   onCleanup(context.registerHeading(id))
   const rest = omit(props as Record<string, unknown>, 'as', 'children', 'id')
+  const content = createContent(own, () => context.result().state.heading)
   const Host = dynamic(() => own.as ?? 'h2')
   return (
     <Host {...spread(context.result().parts.heading, rest)} id={id()}>
-      {own.children === undefined ? context.result().state.heading : own.children}
+      {content()}
     </Host>
   )
 }
@@ -49,11 +61,8 @@ export function CalendarPrevious<As extends ValidComponent = 'button'>(
   const context = useCalendarContext('Previous')
   const own = props as CalendarPreviousProps<'button'>
   const rest = omit(props as Record<string, unknown>, 'children')
-  return (
-    <Button {...spread(context.result().parts.previousTrigger, rest)}>
-      {own.children === undefined ? '‹' : own.children}
-    </Button>
-  )
+  const content = createContent(own, () => '‹')
+  return <Button {...spread(context.result().parts.previousTrigger, rest)}>{content()}</Button>
 }
 /** Next-page button props; the default label is Next month. */
 export type CalendarNextProps<As extends ValidComponent = 'button'> = ButtonProps<As>
@@ -64,11 +73,8 @@ export function CalendarNext<As extends ValidComponent = 'button'>(
   const context = useCalendarContext('Next')
   const own = props as CalendarNextProps<'button'>
   const rest = omit(props as Record<string, unknown>, 'children')
-  return (
-    <Button {...spread(context.result().parts.nextTrigger, rest)}>
-      {own.children === undefined ? '›' : own.children}
-    </Button>
-  )
+  const content = createContent(own, () => '›')
+  return <Button {...spread(context.result().parts.nextTrigger, rest)}>{content()}</Button>
 }
 /** Native grid table attributes and its displayed-month index. */
 export type CalendarGridProps<As extends ValidComponent = 'table'> = CalendarHostProps<As> & {
@@ -90,41 +96,43 @@ export function CalendarGrid<As extends ValidComponent = 'table'>(
   const rest = omit(props as Record<string, unknown>, 'as', 'children', 'month')
   const weeks = () => context.result().state.months[month()]?.weeks ?? []
   const indices = [0, 1, 2, 3, 4, 5, 6]
-  const children = createMemo(() => (
-    <CalendarGridContext value={month}>
-      {own.children === undefined ? (
-        <>
-          <CalendarGridHead>
+  const defaultRows = () => (
+    <>
+      <CalendarGridHead>
+        <CalendarRow>
+          <For each={indices}>
+            {(index) => (
+              <CalendarColumnHeader weekday={context.result().state.weekdays[index]!.weekday} />
+            )}
+          </For>
+        </CalendarRow>
+      </CalendarGridHead>
+      <CalendarGridBody>
+        <For each={weeks().map((_, index) => index)}>
+          {(row) => (
             <CalendarRow>
               <For each={indices}>
-                {(index) => (
-                  <CalendarColumnHeader weekday={context.result().state.weekdays[index]!.weekday} />
+                {(column) => (
+                  <CalendarCell date={weeks()[row]?.[column]?.value}>
+                    <Show when={weeks()[row]?.[column]?.value !== undefined}>
+                      <CalendarDay date={weeks()[row]![column]!.value} />
+                    </Show>
+                  </CalendarCell>
                 )}
               </For>
             </CalendarRow>
-          </CalendarGridHead>
-          <CalendarGridBody>
-            <For each={weeks().map((_, index) => index)}>
-              {(row) => (
-                <CalendarRow>
-                  <For each={indices}>
-                    {(column) => (
-                      <CalendarCell date={weeks()[row]?.[column]?.value}>
-                        <Show when={weeks()[row]?.[column]?.value !== undefined}>
-                          <CalendarDay date={weeks()[row]![column]!.value} />
-                        </Show>
-                      </CalendarCell>
-                    )}
-                  </For>
-                </CalendarRow>
-              )}
-            </For>
-          </CalendarGridBody>
-        </>
-      ) : (
-        own.children
-      )}
-    </CalendarGridContext>
+          )}
+        </For>
+      </CalendarGridBody>
+    </>
+  )
+  // Runs inside the provider, so custom Cell and Day parts find this Grid's month.
+  const content = () => {
+    const children = own.children
+    return children === undefined ? defaultRows() : children
+  }
+  const children = createMemo(() => (
+    <CalendarGridContext value={month}>{content()}</CalendarGridContext>
   ))
   const Host = dynamic(() => own.as ?? 'table')
   return <Host {...spread(context.result().parts.grid(month()), rest)}>{children()}</Host>
@@ -180,12 +188,9 @@ export function CalendarColumnHeader<As extends ValidComponent = 'th'>(
     context.result().state.weekdays.find((day) => day.weekday === own.weekday) ??
     context.result().state.weekdays[0]!
   const rest = omit(props as Record<string, unknown>, 'as', 'children', 'weekday')
+  const content = createContent(own, () => weekday().shortLabel)
   const Host = dynamic(() => own.as ?? 'th')
-  return (
-    <Host {...spread(context.result().parts.headerCell(weekday()), rest)}>
-      {own.children === undefined ? weekday().shortLabel : own.children}
-    </Host>
-  )
+  return <Host {...spread(context.result().parts.headerCell(weekday()), rest)}>{content()}</Host>
 }
 /** Native grid-cell attributes bound to a date in the enclosing Grid month. */
 export type CalendarCellProps<
@@ -277,6 +282,9 @@ export function CalendarDay<T = unknown, As extends ValidComponent = 'button'>(
       },
     } as AnyPart
   }
+  const content = createContent(own, () =>
+    own.date === undefined ? '' : context.adapter().getFields(own.date).day
+  )
   return (
     <Button
       ref={(element: HTMLElement) => {
@@ -285,11 +293,7 @@ export function CalendarDay<T = unknown, As extends ValidComponent = 'button'>(
       }}
       {...spread(part(), rest)}
     >
-      {own.children === undefined
-        ? own.date === undefined
-          ? ''
-          : context.adapter().getFields(own.date).day
-        : own.children}
+      {content()}
     </Button>
   )
 }

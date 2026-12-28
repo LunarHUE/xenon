@@ -11,6 +11,7 @@ import type { JSX, ComponentProps, ValidComponent } from '@solidjs/web'
 import { createContext, useContext, createMemo, createSignal, untrack, omit } from 'solid-js'
 import { spread } from '../spread'
 import { gate } from '../internal/gate'
+import { renderChildren } from '../internal/render-children'
 
 /** Root-controlled and initial pagination inputs. */
 interface Own extends PaginationOptions {
@@ -102,9 +103,7 @@ function PaginationRoot<T extends ValidComponent = 'nav'>(props: PaginationProps
     },
   }
   const inner = createMemo(() => (
-    <Context value={result}>
-      {typeof own.children === 'function' ? own.children(state) : own.children}
-    </Context>
+    <Context value={result}>{renderChildren(own.children, state)}</Context>
   ))
   const Host = dynamic(() => own.as ?? 'nav')
   return <Host {...spread(result().parts.root, { ...rest })}>{inner()}</Host>

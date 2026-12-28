@@ -1,8 +1,9 @@
+import type { AnyPart } from '@xenon-ui/core'
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
 import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import { createMemo, omit, onSettled } from 'solid-js'
+import { createMemo, createSignal, isHydrating, omit, onSettled } from 'solid-js'
 
 import { useTabs } from './context'
 import type { TabEntry } from './context'
@@ -45,7 +46,7 @@ export type TabsListProps<T extends ValidComponent = 'div'> = Omit<
     as?: T
   }
 
-/** Polymorphic tab props; explicit host IDs are reflected in associations after client settling. */
+/** Polymorphic tab props; an explicit host ID also becomes the panel's aria-labelledby. */
 export type TabsTabProps<T extends ValidComponent = 'button'> = Omit<
   ComponentProps<T>,
   Exclude<keyof TabOwn, 'ref'> | 'as'
@@ -67,6 +68,39 @@ export type TabsPanelProps<T extends ValidComponent = 'div'> = Omit<
 
 /** Attributes that trigger a new structural focusability probe; child-list changes are also observed. */
 const WATCHED = ['contenteditable', 'disabled', 'href', 'tabindex', 'type']
+
+/** Attributes computed from the root's selection and its registered tabs. */
+const SELECTION = [
+  'tabindex',
+  'hidden',
+  'aria-selected',
+  'data-state',
+  'data-selected',
+  'data-disabled',
+]
+
+/**
+ * Makes settling overwrite the selection and disabled state the server wrote.
+ *
+ * @remarks
+ * Solid records attributes while hydrating without writing them, so a value the client
+ * already had would leave a different server value in the DOM. Tabs register after
+ * settling and may stream later than their panels, so the two can differ. Null matches
+ * no settled value, which forces the write. Call it while creating the part.
+ */
+function createSelectionPart(read: () => AnyPart): () => AnyPart {
+  const [hydrating, setHydrating] = createSignal(isHydrating())
+  onSettled(() => {
+    setHydrating(false)
+  })
+  return () => {
+    const part = read()
+    if (!hydrating()) return part
+    const attrs: Record<string, unknown> = { ...part.attrs }
+    for (const name of SELECTION) if (name in attrs) attrs[name] = null
+    return { ...part, attrs: attrs as AnyPart['attrs'] }
+  }
+}
 
 /**
  * Renders tablist role/orientation and resets the navigation target when focus leaves.
@@ -95,8 +129,8 @@ export function TabsList<T extends ValidComponent = 'div'>(props: TabsListProps<
  *
  * @remarks
  * Registers during SSR and after client settling, with client cleanup on disposal.
- * A supplied ID is forwarded immediately but claimed for linked attributes only
- * after client settling; claims remain until the root is disposed. Author handlers
+ * A supplied ID is forwarded immediately and claimed for linked attributes at the
+ * same two points; claims remain until the root is disposed. Author handlers
  * precede core handlers and can cancel navigation or selection. Disabled state is
  * inherited from the root and forwarded to Button after author-prop merging.
  * @throws If rendered outside Tabs.
@@ -114,15 +148,24 @@ export function TabsTab<T extends ValidComponent = 'button'>(props: TabsTabProps
     setRef(() => own.ref, node)
   }
 
-  if (isServer) context.register(entry)
+  const claim = () => {
+    if (own.id !== undefined) context.claimId('tab', own.value, own.id)
+  }
+  if (isServer) {
+    claim()
+    context.register(entry)
+  }
 
   onSettled(() => {
-    if (own.id !== undefined) context.claimId('tab', own.value, own.id)
+    claim()
     return context.register(entry)
   })
 
+  const part = createSelectionPart(() =>
+    context.tabPart(own.value, typeof (own.as ?? 'button') === 'string')
+  )
   const merged = () => {
-    const out = spread(context.tabPart(own.value), { ...rest })
+    const out = spread(part(), { ...rest })
     out['disabled'] = disabled()
     return out as unknown as ButtonProps
   }
@@ -134,11 +177,12 @@ export function TabsTab<T extends ValidComponent = 'button'>(props: TabsTabProps
  * Keeps a panel mounted and hides it while unselected, unless author props override hidden.
  *
  * @remarks
- * After client settling, claims any author ID and probes descendants with
- * {@link hasFocusable}. A selected panel gets tabindex=0 only when that probe is
- * false. A MutationObserver reruns it for child-list changes and WATCHED attributes
- * throughout the subtree, then disconnects on cleanup. It does not observe layout,
- * visibility changes, or shadow content. SSR starts without a probe result.
+ * Claims any author ID during SSR and after client settling, when it also probes
+ * descendants with {@link hasFocusable}. A selected panel gets tabindex=0 only when
+ * that probe is false. A MutationObserver reruns it for child-list changes and WATCHED
+ * attributes throughout the subtree, then disconnects on cleanup. It does not observe
+ * layout, visibility changes, or shadow content. SSR starts without a probe result, so
+ * a selected panel is served with tabindex=0 and hydration replaces it once probed.
  * The observer captures value at setup; use a stable panel value. ID claims and
  * cached probe results remain in the root after cleanup. Custom hosts must forward
  * props/ref for probing and associations to work.
@@ -150,14 +194,22 @@ export function TabsPanel<T extends ValidComponent = 'div'>(props: TabsPanelProp
   const context = useTabs('Tabs.Panel')
 
   const content = createMemo(() => (props as { children?: JSX.Element }).children)
+  const part = createSelectionPart(() =>
+    context.panelPart(own.value, typeof (own.as ?? 'div') === 'string')
+  )
   let el: HTMLElement | undefined
   const ref = (node: HTMLElement) => {
     el = node
     setRef(() => own.ref, node)
   }
 
-  onSettled(() => {
+  const claim = () => {
     if (own.id !== undefined) context.claimId('panel', own.value, own.id)
+  }
+  if (isServer) claim()
+
+  onSettled(() => {
+    claim()
     const node = el
     if (!node) return
     const value = own.value
@@ -175,7 +227,7 @@ export function TabsPanel<T extends ValidComponent = 'div'>(props: TabsPanelProp
 
   const Host = dynamic(() => (own.as ?? 'div') as ValidComponent)
   return (
-    <Host ref={ref} {...spread(context.panelPart(own.value), { ...rest })}>
+    <Host ref={ref} {...spread(part(), { ...rest })}>
       {content()}
     </Host>
   )

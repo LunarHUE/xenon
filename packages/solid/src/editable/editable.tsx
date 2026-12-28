@@ -258,13 +258,15 @@ export type EditablePreviewProps = ComponentProps<'span'>
 /** Renders the keyboard-activatable preview without entering editing on focus alone. */
 export function EditablePreview(props: EditablePreviewProps): JSX.Element {
   const context = useEditable()
+  // Each read of the children getter creates JSX children again.
+  const children = createMemo(() => props.children)
   const part = () => ({
     ...context.result().parts.preview,
     attrs: {
       ...context.result().parts.preview.attrs,
       // An empty button has no accessible name, so fall back to the action.
       'aria-label':
-        props.children === undefined && !context.result().state.value && !context.props.placeholder
+        children() === undefined && !context.result().state.value && !context.props.placeholder
           ? 'Edit'
           : undefined,
     },
@@ -292,7 +294,7 @@ export function EditablePreview(props: EditablePreviewProps): JSX.Element {
         setRef(() => props.ref, node)
       }}
     >
-      {props.children ?? (context.result().state.value || context.props.placeholder)}
+      {children() ?? (context.result().state.value || context.props.placeholder)}
     </span>
   )
 }
