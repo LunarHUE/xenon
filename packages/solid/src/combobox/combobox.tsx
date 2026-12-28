@@ -563,6 +563,8 @@ function ComboboxContent(props: ComboboxContentProps): JSX.Element {
   const context = useCombobox()
   const positioning = useSelectionPositioner()
   const rest = omit(props as Record<string, unknown>, 'children', 'ref')
+  // Each read of the children getter creates the child components again.
+  const children = createMemo(() => props.children)
   // eslint-disable-next-line solid/reactivity -- Registry retains the live author ID reader.
   onCleanup(context.registerContentId(() => (typeof props.id === 'string' ? props.id : undefined)))
   return (
@@ -587,14 +589,14 @@ function ComboboxContent(props: ComboboxContentProps): JSX.Element {
         setRef(() => props.ref, el)
       }}
     >
-      {props.children === undefined ? (
+      {children() === undefined ? (
         context.popupInput ? (
           <ComboboxViewport />
         ) : (
           <DefaultItems />
         )
       ) : (
-        <CollectionChildren>{props.children}</CollectionChildren>
+        <CollectionChildren>{children()}</CollectionChildren>
       )}
     </div>
   )
@@ -759,6 +761,8 @@ export function ComboboxViewport(props: ComboboxViewportProps): JSX.Element {
   if (untrack(() => props.virtual)) return <VirtualViewport {...props} />
   const context = useCombobox()
   const rest = omit(props, 'children', 'virtual', 'renderItem')
+  // Each read of the children getter creates the child components again.
+  const children = createMemo(() => props.children)
   if (context.popupInput)
     // eslint-disable-next-line solid/reactivity -- The registry retains this ID getter for the viewport lifetime.
     onCleanup(context.registerListId(() => (typeof props.id === 'string' ? props.id : undefined)))
@@ -771,12 +775,12 @@ export function ComboboxViewport(props: ComboboxViewportProps): JSX.Element {
       aria-label={context.popupInput ? 'Suggestions' : undefined}
       {...rest}
     >
-      {props.children === undefined ? (
+      {children() === undefined ? (
         context.popupInput ? (
           <DefaultItems />
         ) : undefined
       ) : (
-        <CollectionChildren>{props.children}</CollectionChildren>
+        <CollectionChildren>{children()}</CollectionChildren>
       )}
     </div>
   )
