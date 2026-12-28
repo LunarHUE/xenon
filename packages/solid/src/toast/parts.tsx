@@ -81,9 +81,8 @@ export function ToastAction<T extends ValidComponent = 'button'>(
   const context = useToastContent('Action')
   const own = props as ToastActionProps<'button'>
   const rest = omit(props as Record<string, unknown>, 'children', 'closeOnAction')
-  const children = createMemo(() =>
-    own.children === undefined ? context.record().action?.label : own.children
-  )
+  // Each read of the children getter creates JSX children again.
+  const children = createMemo(() => own.children)
   const attributes = () =>
     spread(
       {
@@ -98,8 +97,10 @@ export function ToastAction<T extends ValidComponent = 'button'>(
       rest
     )
   return (
-    <Show when={own.children !== undefined || context.record().action != null}>
-      <Button {...attributes()}>{children()}</Button>
+    <Show when={children() !== undefined || context.record().action != null}>
+      <Button {...attributes()}>
+        {children() === undefined ? context.record().action?.label : children()}
+      </Button>
     </Show>
   )
 }

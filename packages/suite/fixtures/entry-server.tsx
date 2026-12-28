@@ -21,6 +21,7 @@ import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
 import { PaginationFixture } from './pagination'
+import { PartChildrenFixture } from './part-children'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -162,6 +163,12 @@ export async function renderTabsPanel(stream = false) {
     ? await renderToStream(() => <TabsPanelFixture />)
     : renderToString(() => <TabsPanelFixture />)
   return generateHydrationScript() + html
+}
+
+/** Render parts whose JSX children replace default content, through either renderer. */
+export async function renderPartChildren(stream: boolean) {
+  const view = () => <PartChildrenFixture />
+  return generateHydrationScript() + (stream ? await renderToStream(view) : renderToString(view))
 }
 
 /** Render parts that register with their root during setup, with matching hydration markers. */
