@@ -27,6 +27,7 @@ import type { ButtonProps } from '../button/button'
 import { serverAssociations } from '../field/server-associations'
 import { createPresence } from '../internal/presence'
 import { spread } from '../spread'
+import { renderDetachedTrigger } from '../internal/detached-trigger'
 import {
   attachOverlayHandle,
   createOverlayHandle,
@@ -448,7 +449,8 @@ function buttonProps(part: AnyPart, props: Record<string, unknown>) {
  * selects the first remaining entry on the client.
  * Author handlers can cancel activation through Button/spread, and disabled/pending
  * Button policy gates it. Literal hosts defer SSR controls associations; custom
- * components receive the current association directly and must forward props/ref.
+ * components and triggers outside the root's subtree read the current association
+ * directly. Custom components must forward props/ref.
  * @throws If rendered outside Popover.
  */
 export function PopoverTrigger<T extends ValidComponent = 'button', Payload = unknown>(
@@ -465,14 +467,12 @@ export function PopoverTrigger<T extends ValidComponent = 'button', Payload = un
     id: () => own.id || generatedId,
     payload: () => props.payload,
   }
-  if (handle) {
-    createEffect(context, (value) => {
-      if (!value) return
-      const release = value.registerTrigger(entry)
-      if (entry.element && !untrack(value.trigger)) value.setTrigger(entry.element)
-      return release
-    })
-  } else {
+  const register = (value: Context) => {
+    const release = value.registerTrigger(entry)
+    if (entry.element && !untrack(value.trigger)) value.setTrigger(entry.element)
+    return release
+  }
+  if (!handle) {
     onCleanup(inherited!.registerTrigger(entry))
     onSettled(() => {
       if (entry.element && !untrack(inherited!.trigger)) inherited!.setTrigger(entry.element)
@@ -491,7 +491,7 @@ export function PopoverTrigger<T extends ValidComponent = 'button', Payload = un
         'aria-expanded': root?.result().state.open && active ? 'true' : 'false',
         'aria-controls':
           root && active
-            ? typeof (props as { as?: ValidComponent }).as === 'function'
+            ? root !== inherited || typeof (props as { as?: ValidComponent }).as === 'function'
               ? original?.attrs['aria-controls']
               : root.association('aria-controls', () =>
                   root.activeTrigger(entry)
@@ -503,7 +503,7 @@ export function PopoverTrigger<T extends ValidComponent = 'button', Payload = un
       on: { click: () => context()?.activate(entry, true) },
     } as AnyPart
   }
-  return (
+  const view = () => (
     <Button
       ref={(el: HTMLElement) => {
         entry.element = el
@@ -514,6 +514,7 @@ export function PopoverTrigger<T extends ValidComponent = 'button', Payload = un
       {(props as { children?: JSX.Element }).children}
     </Button>
   )
+  return handle ? renderDetachedTrigger(context, register, view) : view()
 }
 /**
  * Renders a Button requesting closed state, with Close popover as the default label.

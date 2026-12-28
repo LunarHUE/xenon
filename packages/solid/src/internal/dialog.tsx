@@ -24,6 +24,7 @@ import { createPresence } from './presence'
 import { spread } from '../spread'
 import { OverlayPortal, OverlayPortalMountContext } from './overlay-portal'
 import type { OverlayPortalProps } from './overlay-portal'
+import { renderDetachedTrigger } from './detached-trigger'
 import { attachOverlayHandle, createOverlayHandle, getOverlayHandleContext } from './overlay-handle'
 import type { OverlayHandle } from './overlay-handle'
 import { renderChildren } from './render-children'
@@ -457,8 +458,7 @@ export function DialogTrigger<T extends ValidComponent = 'button', Payload = unk
   const generatedId = createUniqueId()
   const own = props as DialogTriggerProps<'button', Payload>
   const entry: TriggerEntry = { id: () => own.id || generatedId, payload: () => props.payload }
-  if (handle) createEffect(context, (root) => root?.registerTrigger(entry))
-  else onCleanup(inherited!.registerTrigger(entry))
+  if (!handle) onCleanup(inherited!.registerTrigger(entry))
   const rest = omit(props as Record<string, unknown>, 'ref', 'id', 'children', 'handle', 'payload')
   const part = (): AnyPart => {
     const root = context()
@@ -472,7 +472,7 @@ export function DialogTrigger<T extends ValidComponent = 'button', Payload = unk
       on: { click: () => context()?.activate(entry) },
     }
   }
-  return (
+  const view = () => (
     <Button
       {...buttonProps(part(), { ...rest })}
       ref={(el: HTMLElement) => {
@@ -483,6 +483,9 @@ export function DialogTrigger<T extends ValidComponent = 'button', Payload = unk
       {(props as { children?: JSX.Element }).children}
     </Button>
   )
+  return handle
+    ? renderDetachedTrigger(context, (root) => root.registerTrigger(entry), view)
+    : view()
 }
 /**
  * Renders a {@link Button} that requests closing the nearest dialog-family root.
