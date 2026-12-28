@@ -10,6 +10,7 @@ import { hydrate } from '@solidjs/web'
 import { flush } from 'solid-js'
 import { RoundOne } from './round-one'
 import { Dialogs } from './dialogs'
+import { DialogControlsFixture } from './dialog-controls'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
@@ -95,6 +96,11 @@ hydrate(
       <PositioningFixture />
     ) : query.has('dialogs') ? (
       <Dialogs />
+    ) : query.has('dialogControls') ? (
+      <DialogControlsFixture
+        family={query.get('dialogControls')!}
+        viewport={query.has('viewport')}
+      />
     ) : query.has('radioGroupSsr') ? (
       <RadioGroupSsr />
     ) : (

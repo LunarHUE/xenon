@@ -1,6 +1,7 @@
 import { generateHydrationScript, renderToStream, renderToString } from '@solidjs/web'
 import { RoundOne } from './round-one'
 import { Dialogs } from './dialogs'
+import { DialogControlsFixture } from './dialog-controls'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
@@ -123,6 +124,14 @@ export function renderFieldLabelToggle() {
 /** Render an initially open inline dialog, as a direct link to its route does. */
 export function renderRoutedDialog() {
   return generateHydrationScript() + renderToString(() => <RoutedDialogFixture />)
+}
+
+/** Render an open dialog family with a custom Content ID, through the string or stream renderer. */
+export async function renderDialogControls(family: string, viewport = false, stream = false) {
+  const html = stream
+    ? await renderToStream(() => <DialogControlsFixture family={family} viewport={viewport} />)
+    : renderToString(() => <DialogControlsFixture family={family} viewport={viewport} />)
+  return generateHydrationScript() + html
 }
 
 /** Buffer a stream whose suspended parts arrive after the shell that references them. */

@@ -35,6 +35,7 @@ const server = createServer((request, response) => {
         render,
         renderStream,
         renderDialogs,
+        renderDialogControls,
         renderPositioning,
         renderPopups,
         renderFloating,
@@ -124,7 +125,13 @@ const server = createServer((request, response) => {
                                                           ? await renderPartChildren(
                                                               query.get('mode') === 'stream'
                                                             )
-                                                          : render()
+                                                          : query.has('dialogControls')
+                                                            ? await renderDialogControls(
+                                                                query.get('dialogControls')!,
+                                                                query.has('viewport'),
+                                                                query.get('mode') === 'stream'
+                                                              )
+                                                            : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,
