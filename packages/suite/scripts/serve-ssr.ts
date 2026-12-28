@@ -47,6 +47,7 @@ const server = createServer((request, response) => {
         renderRoutedDialog,
         renderComboboxChildren,
         renderSuspendedParts,
+        renderSsrRegistration,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
       /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, stream, then the default fixture. */
       const query = new URL(request.url ?? '/', 'http://localhost').searchParams
@@ -86,7 +87,9 @@ const server = createServer((request, response) => {
                                   ? await renderStream(query.has('async'))
                                   : query.has('virtualList')
                                     ? renderVirtualList()
-                                    : render()
+                                    : query.has('ssrRegistration')
+                                      ? renderSsrRegistration()
+                                      : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,
