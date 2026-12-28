@@ -61,6 +61,7 @@ const server = createServer((request, response) => {
         renderListboxSsr,
         renderPagination,
         renderPartIds,
+        renderStreamingLoading,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
       /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastGeneratedIds, toastChildren, tabsPanel, command, pagination, shortcutHints, stream, then the default fixture. */
       const query = new URL(request.url ?? '/', 'http://localhost').searchParams
@@ -136,14 +137,21 @@ const server = createServer((request, response) => {
                                                             : query.has('detachedTrigger')
                                                               ? await renderDetachedTrigger(
                                                                   query.get('detachedTrigger'),
-                                                                  query.get('placement') === 'before',
+                                                                  query.get('placement') ===
+                                                                    'before',
                                                                   query.get('mode') === 'stream'
                                                                 )
-                                                              : query.has('partIds')
-                                                                ? await renderPartIds(
-                                                                    query.get('mode') === 'stream'
+                                                              : query.has('streamingLoading')
+                                                                ? await renderStreamingLoading(
+                                                                    query.get('streamingLoading'),
+                                                                    query.get('boundary') ?? 'late',
+                                                                    query.has('chunked')
                                                                   )
-                                                                : render()
+                                                                : query.has('partIds')
+                                                                  ? await renderPartIds(
+                                                                      query.get('mode') === 'stream'
+                                                                    )
+                                                                  : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,

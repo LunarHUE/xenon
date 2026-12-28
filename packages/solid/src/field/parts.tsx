@@ -1,7 +1,7 @@
 import type { PartProps } from '@xenon-ui/core'
 import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import { Show, createMemo, omit, onSettled, untrack } from 'solid-js'
+import { Show, createMemo, omit, onCleanup, onSettled, untrack } from 'solid-js'
 
 import { booleanAttribute, setRef } from '../internal/host'
 import { fieldDescribedBy, fieldFlags, fieldLabelledBy, isLabelable, useField } from './context'
@@ -81,7 +81,7 @@ export function FieldLabel(props: FieldLabelProps): JSX.Element {
   const rest = omit(props as Record<string, unknown>, 'ref', 'children', 'id')
   const content = createMemo(() => props.children)
   const context = useField('Field.Label')
-  if (isServer) context.registerLabel(() => own.id ?? context.ids.label)
+  if (isServer) onCleanup(context.registerLabel(() => own.id ?? context.ids.label))
   onSettled(() => context.registerLabel(() => own.id ?? context.ids.label, previous))
 
   const part = (): PartProps<'label'> => ({
@@ -146,7 +146,7 @@ export function FieldDescription<T extends ValidComponent = 'p'>(
   const context = useField('Field.Description')
 
   const id = () => own.id ?? context.ids.description
-  if (isServer) context.registerDescription(id)
+  if (isServer) onCleanup(context.registerDescription(id))
   onSettled(() => context.registerDescription(id, previous))
 
   const part = (): PartProps<'p'> => ({ attrs: { ...fieldFlags(context), id: id() }, on: {} })
@@ -178,7 +178,7 @@ export function FieldError<T extends ValidComponent = 'p'>(props: FieldErrorProp
   const context = useField('Field.Error')
 
   const id = () => own.id ?? context.ids.error
-  if (isServer) context.registerError(id)
+  if (isServer) onCleanup(context.registerError(id))
   onSettled(() => context.registerError(id, previous))
 
   const part = (): PartProps<'p'> => ({
@@ -243,7 +243,7 @@ export function FieldControl<T extends ValidComponent = 'input'>(
   const content = createMemo(() => (props as { children?: JSX.Element }).children)
   const context = useField('Field.Control')
 
-  if (isServer) context.registerControl(() => own.id ?? context.ids.control)
+  if (isServer) onCleanup(context.registerControl(() => own.id ?? context.ids.control))
   onSettled(() => context.registerControl(() => own.id ?? context.ids.control))
 
   const tag = () => {
