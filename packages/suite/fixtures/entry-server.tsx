@@ -14,6 +14,7 @@ import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
 import { SsrRegistrationFixture } from './ssr-registration'
+import { RadioGroupSsr } from './radio-group-ssr'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -127,4 +128,9 @@ export async function renderComboboxChildren(stream = false) {
 /** Render parts that register with their root during setup, with matching hydration markers. */
 export function renderSsrRegistration() {
   return generateHydrationScript() + renderToString(() => <SsrRegistrationFixture />)
+}
+
+/** Buffer a stream of radio groups, one of whose checked items arrives after the shell. */
+export async function renderRadioGroupSsr() {
+  return generateHydrationScript() + (await renderToStream(() => <RadioGroupSsr />))
 }

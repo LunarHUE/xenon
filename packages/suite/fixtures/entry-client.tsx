@@ -23,6 +23,7 @@ import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
 import { SsrRegistrationFixture } from './ssr-registration'
+import { RadioGroupSsr } from './radio-group-ssr'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -71,6 +72,8 @@ hydrate(
       <PositioningFixture />
     ) : query.has('dialogs') ? (
       <Dialogs />
+    ) : query.has('radioGroupSsr') ? (
+      <RadioGroupSsr />
     ) : (
       <RoundOne asyncContent={query.has('async')} />
     ),
