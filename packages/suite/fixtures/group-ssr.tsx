@@ -1,6 +1,6 @@
-import { Accordion, CheckboxGroup, Field } from '@xenon-ui/solid'
+import { Accordion, CheckboxGroup, Field, ToggleGroup } from '@xenon-ui/solid'
 
-/** SSR fixture for generated accordion associations and checkbox-group item labels. */
+/** SSR fixture for accordion associations, checkbox-group labels, and toggle-group items. */
 export function GroupSsrFixture() {
   return (
     <main>
@@ -20,6 +20,26 @@ export function GroupSsrFixture() {
           <CheckboxGroup.Item as="button" value="two" />
         </Field>
       </CheckboxGroup>
+      <button type="button">Before toggles</button>
+      <ToggleGroup aria-label="Native toggles">
+        <ToggleGroup.Item value="left">Left</ToggleGroup.Item>
+        <ToggleGroup.Item value="center" disabled>
+          Center
+        </ToggleGroup.Item>
+        <ToggleGroup.Item value="right">Right</ToggleGroup.Item>
+      </ToggleGroup>
+      <ToggleGroup aria-label="Generic toggles" defaultValue="top">
+        <ToggleGroup.Item as="div" value="top">
+          Top
+        </ToggleGroup.Item>
+        <ToggleGroup.Item as="div" value="middle" disabled>
+          Middle
+        </ToggleGroup.Item>
+        <ToggleGroup.Item as="div" value="bottom">
+          Bottom
+        </ToggleGroup.Item>
+      </ToggleGroup>
+      <button type="button">After toggles</button>
     </main>
   )
 }
