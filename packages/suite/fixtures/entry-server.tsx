@@ -20,6 +20,7 @@ import { ShortcutHints } from './shortcut-hints'
 import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
+import { PaginationFixture } from './pagination'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -178,6 +179,14 @@ export async function renderListboxSsr(stream = false) {
   const html = stream
     ? await renderToStream(() => <ListboxSsrFixture suspended />)
     : renderToString(() => <ListboxSsrFixture />)
+  return generateHydrationScript() + html
+}
+
+/** Render Pagination with element and callback children, through the string or stream renderer. */
+export async function renderPagination(stream = false) {
+  const html = stream
+    ? await renderToStream(() => <PaginationFixture />)
+    : renderToString(() => <PaginationFixture />)
   return generateHydrationScript() + html
 }
 
