@@ -28,6 +28,7 @@ import { SsrRegistrationFixture } from './ssr-registration'
 import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
+import { PaginationFixture } from './pagination'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -44,7 +45,9 @@ if (sliderGeometry.some(Boolean)) root.dataset.sliderGeometry = JSON.stringify(s
 const query = new URLSearchParams(location.search)
 hydrate(
   () =>
-    query.has('tabsPanel') ? (
+    query.has('pagination') ? (
+      <PaginationFixture />
+    ) : query.has('tabsPanel') ? (
       <TabsPanelFixture />
     ) : query.has('comboboxChildren') ? (
       <ComboboxChildrenFixture />
