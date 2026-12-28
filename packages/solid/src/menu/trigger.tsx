@@ -1,19 +1,20 @@
 import { booleanAttribute, setRef } from '../internal/host'
 import type { ValidComponent, JSX } from '@solidjs/web'
 import {
-  createEffect,
   createMemo,
   createUniqueId,
   omit,
   onCleanup,
   onSettled,
   untrack,
+  useContext,
 } from 'solid-js'
 import { Button } from '../button/button'
 import type { ButtonProps } from '../button/button'
 import { spread } from '../spread'
-import { useMenu } from './context'
+import { MenuContext, useMenu } from './context'
 import type { MenuTriggerEntry } from './context'
+import { renderDetachedTrigger } from '../internal/detached-trigger'
 import { getOverlayHandleContext } from '../internal/overlay-handle'
 import type { MenuHandle } from './root'
 
@@ -44,7 +45,8 @@ export type MenuTriggerProps<
 export function MenuTrigger<T extends ValidComponent = 'button', Payload = unknown>(
   props: MenuTriggerProps<T, Payload>
 ): JSX.Element {
-  const inherited = untrack(() => props.handle) ? undefined : useMenu('Menu.Trigger')
+  const handle = untrack(() => props.handle)
+  const inherited = handle ? useContext(MenuContext) : useMenu('Menu.Trigger')
   const context = () => (props.handle ? getOverlayHandleContext(props.handle) : inherited)
   const id = createUniqueId()
   const own = props as {
@@ -59,13 +61,11 @@ export function MenuTrigger<T extends ValidComponent = 'button', Payload = unkno
     payload: () => props.payload,
     disabled: () => booleanAttribute(own.disabled) || !!own.pending,
   }
-  if (inherited) {
-    onCleanup(inherited.registerTrigger(entry))
+  if (!handle) {
+    onCleanup(inherited!.registerTrigger(entry))
     onSettled(() => {
-      if (entry.element && !untrack(inherited.trigger)) inherited.setTrigger(entry.element)
+      if (entry.element && !untrack(inherited!.trigger)) inherited!.setTrigger(entry.element)
     })
-  } else {
-    createEffect(context, (value) => value?.registerTrigger(entry))
   }
   const rest = omit(props as Record<string, unknown>, 'ref', 'id', 'children', 'handle', 'payload')
   /** Only the active opener reports expansion; detached handles remain harmless before attachment. */
@@ -73,6 +73,8 @@ export function MenuTrigger<T extends ValidComponent = 'button', Payload = unkno
     const value = context()
     const active = value?.activeTrigger(entry) ?? false
     const expanded = active && !!value?.open()
+    const controls = () =>
+      value?.open() && value.activeTrigger(entry) ? value.contentId() : undefined
     const triggerAttrs = { ...value?.engine().parts.trigger.attrs }
     // Button supplies its host-specific default; the core trigger assumes a native button.
     delete triggerAttrs.type
@@ -83,9 +85,11 @@ export function MenuTrigger<T extends ValidComponent = 'button', Payload = unkno
           'aria-haspopup': 'menu',
           'aria-expanded': expanded ? 'true' : 'false',
           'data-state': expanded ? 'open' : 'closed',
-          'aria-controls': value?.association('aria-controls', () =>
-            value.open() && value.activeTrigger(entry) ? value.contentId() : undefined
-          ),
+          // Only the root's own subtree finalizes server markers.
+          'aria-controls':
+            value && value === inherited
+              ? value.association('aria-controls', controls)
+              : controls(),
         },
         on: {
           click() {
@@ -118,7 +122,7 @@ export function MenuTrigger<T extends ValidComponent = 'button', Payload = unkno
     return result
   }
   const children = createMemo(() => own.children)
-  return (
+  const view = () => (
     <Button
       {...merged()}
       id={entry.id()}
@@ -130,4 +134,7 @@ export function MenuTrigger<T extends ValidComponent = 'button', Payload = unkno
       {children()}
     </Button>
   )
+  return handle
+    ? renderDetachedTrigger(context, (value) => value.registerTrigger(entry), view)
+    : view()
 }

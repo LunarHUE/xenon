@@ -1,15 +1,20 @@
-import { createSignal } from 'solid-js'
+import { createSignal, For } from 'solid-js'
 import { Command } from '@xenon-ui/solid/command'
-import { createShortcut } from '@xenon-ui/solid/shortcuts'
+import { createShortcut, useShortcuts } from '@xenon-ui/solid/shortcuts'
 
-/** A button hint and a palette item whose shortcuts read differently on Apple platforms. */
+/** A button hint, a palette item and a help list whose shortcuts read differently on Apple platforms. */
 export function ShortcutHints() {
   const [fired, setFired] = createSignal('')
   const fire = (name: string) => setFired((value) => value + name + ';')
-  const save = createShortcut('Mod+S', () => fire('save'))
+  const save = createShortcut('Mod+S', () => fire('save'), { description: 'Save' })
+  const shortcuts = useShortcuts()
   return (
     <main>
-      <button aria-keyshortcuts={save.ariaKeyshortcuts()} title={save.label()}>
+      <button
+        aria-keyshortcuts={save.ariaKeyshortcuts()}
+        title={save.label()}
+        data-active={String(save.active())}
+      >
         Save <kbd>{save.keys().join('+')}</kbd>
       </button>
       <Command aria-label="Actions">
@@ -20,6 +25,9 @@ export function ShortcutHints() {
           </Command.Item>
         </Command.List>
       </Command>
+      <ul aria-label="Keyboard shortcuts">
+        <For each={shortcuts.list()}>{(shortcut) => <li>{shortcut.label}</li>}</For>
+      </ul>
       <output>{fired()}</output>
     </main>
   )

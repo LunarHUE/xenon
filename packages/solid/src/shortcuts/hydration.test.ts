@@ -26,8 +26,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** Streams the fixture, holding its boundary until the shell has been written. */
-async function streamFixture(): Promise<{ shell: string; rest: string }> {
+/** Streams a fixture, holding its boundary until the shell has been written. */
+async function streamFixture(
+  view: (ready: Promise<string>) => ReturnType<Fixture['ShortcutHelp']>
+): Promise<{ shell: string; rest: string }> {
   const chunks: string[] = []
   let release!: (value: string) => void
   const ready = new Promise<string>((resolve) => (release = resolve))
@@ -35,7 +37,7 @@ async function streamFixture(): Promise<{ shell: string; rest: string }> {
   vi.stubGlobal('document', undefined)
   await new Promise<void>((resolve) => {
     serverFixture
-      .renderToStream(() => serverFixture.ShortcutHints({ ready, onFire: () => {} }), {
+      .renderToStream(() => view(ready), {
         onCompleteShell: () => void setTimeout(() => release('ready')),
       })
       .pipe({ write: (chunk: string) => void chunks.push(chunk), end: resolve })
@@ -74,7 +76,9 @@ for (const { platform, expected, fires, silent } of [
   for (const arrival of ['before', 'after'] as const) {
     test(`shortcut hints match the keys that fire on ${platform} when a boundary streams ${arrival} hydration`, async () => {
       vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
-      const { shell, rest } = await streamFixture()
+      const { shell, rest } = await streamFixture((ready) =>
+        serverFixture.ShortcutHints({ ready, onFire: () => {} })
+      )
       const root = document.body.appendChild(document.createElement('div'))
       append(root, serverFixture.generateHydrationScript())
       append(root, shell)
@@ -111,6 +115,60 @@ for (const { platform, expected, fires, silent } of [
       expect(fired).toEqual([])
       for (const key of ['s', 'l']) press(key, fires)
       expect(fired).toEqual(['save', 'late'])
+      expect(diagnostics).toEqual([])
+    })
+  }
+}
+
+const help = () => ({
+  shell: [...document.querySelectorAll('[data-list="shell"] li')].map((row) => row.textContent),
+  late: [...document.querySelectorAll('[data-list="late"] li')].map((row) => row.textContent),
+  active: document.querySelector('[data-active]')?.getAttribute('data-active'),
+})
+
+for (const { registered, registers, rows, active } of [
+  { registered: 'in the same tree', registers: true, rows: ['Save', 'New'], active: 'true' },
+  { registered: 'by an earlier root', registers: false, rows: ['Open'], active: undefined },
+]) {
+  for (const arrival of ['before', 'after'] as const) {
+    test(`help lists show shortcuts registered ${registered} when a boundary streams ${arrival} hydration`, async () => {
+      const { shell, rest } = await streamFixture((ready) =>
+        serverFixture.ShortcutHelp({ ready, registers })
+      )
+      const root = document.body.appendChild(document.createElement('div'))
+      append(root, serverFixture.generateHydrationScript())
+      append(root, shell)
+      expect(help()).toEqual({ shell: [], late: [], active: registers ? 'false' : undefined })
+      if (arrival === 'before') append(root, rest)
+      const nodes = [...root.querySelectorAll('main, button, ul')]
+
+      const client = createClient()
+      const disposers: (() => void)[] = []
+      dispose = () => disposers.forEach((run) => run())
+      if (!registers) {
+        disposers.push(
+          client.render(
+            () => client.Register({ binding: 'Mod+O', description: 'Open' }),
+            document.createElement('div')
+          )
+        )
+        await settle()
+      }
+      disposers.push(
+        client.hydrate(
+          () => client.ShortcutHelp({ ready: Promise.resolve('ready'), registers }),
+          root
+        )
+      )
+      if (arrival === 'after') {
+        await settle()
+        expect(help()).toEqual({ shell: rows, late: [], active })
+        append(root, rest)
+      }
+      await settle()
+
+      for (const node of nodes) expect(document.contains(node)).toBe(true)
+      expect(help()).toEqual({ shell: rows, late: rows, active })
       expect(diagnostics).toEqual([])
     })
   }

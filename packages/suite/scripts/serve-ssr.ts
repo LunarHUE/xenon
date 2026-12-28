@@ -36,6 +36,7 @@ const server = createServer((request, response) => {
         renderStream,
         renderDialogs,
         renderDialogControls,
+        renderDetachedTrigger,
         renderPositioning,
         renderPopups,
         renderFloating,
@@ -131,6 +132,12 @@ const server = createServer((request, response) => {
                                                                 query.has('viewport'),
                                                                 query.get('mode') === 'stream'
                                                               )
+                                                            : query.has('detachedTrigger')
+                                                              ? await renderDetachedTrigger(
+                                                                  query.get('detachedTrigger'),
+                                                                  query.get('placement') === 'before',
+                                                                  query.get('mode') === 'stream'
+                                                                )
                                                             : render()
       ) as string
       /**
