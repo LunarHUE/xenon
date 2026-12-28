@@ -23,6 +23,8 @@ import {
   untrack,
   useContext,
 } from 'solid-js'
+import { createHydratedReference } from '../field/hydrated-reference'
+import { serverAssociations } from '../field/server-associations'
 import { spread } from '../spread'
 
 /** Visibility policy for supplied custom scrollbars; native scrolling remains available. */
@@ -138,6 +140,7 @@ function ScrollAreaRoot<T extends ValidComponent = 'div'>(props: ScrollAreaProps
   let currentBars: BarEntry[] = []
   const ids: Array<() => string> = []
   const id = `${createUniqueId()}-viewport`
+  const associations = isServer ? serverAssociations() : undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   onCleanup(() => clearTimeout(timer))
   const overflowing = (axis: ScrollAreaAxis) =>
@@ -209,6 +212,8 @@ function ScrollAreaRoot<T extends ValidComponent = 'div'>(props: ScrollAreaProps
       )
     },
   }
+  // A Scrollbar serialized before its Viewport registers holds the generated ID.
+  associations?.replaceGeneratedId('aria-controls', id, value.viewportId)
   createEffect(
     () => ({ element: viewport(), child: content() }),
     ({ element, child }) => {
@@ -246,7 +251,7 @@ function ScrollAreaRoot<T extends ValidComponent = 'div'>(props: ScrollAreaProps
   )
   const children = createMemo(() => <Context value={value}>{own.children}</Context>)
   const Host = dynamic(() => own.as ?? 'div')
-  return (
+  const element = (
     <Host
       {...spread(
         {
@@ -276,6 +281,8 @@ function ScrollAreaRoot<T extends ValidComponent = 'div'>(props: ScrollAreaProps
       {children()}
     </Host>
   )
+  // eslint-disable-next-line solid/components-return-once -- The server runtime is fixed.
+  return associations ? associations.finish(element) : element
 }
 
 /** Native scrolling region attributes; supply an accessible name through aria-label or aria-labelledby. */
@@ -369,6 +376,7 @@ export function ScrollAreaScrollbar<T extends ValidComponent = 'div'>(
   const [size, setSize] = createSignal({ width: 0, height: 0, innerWidth: 0, innerHeight: 0 })
   let thumb: HTMLElement | undefined
   let interaction: ReturnType<typeof createScrollbarInteraction> | undefined
+  const viewportId = createHydratedReference(ctx.viewportId)
   const horizontal = () => axis() === 'horizontal'
   const geometry = () => {
     size()
@@ -462,7 +470,7 @@ export function ScrollAreaScrollbar<T extends ValidComponent = 'div'>(
       m = ctx.metrics()
     return {
       role: 'scrollbar' as const,
-      'aria-controls': ctx.viewportId(),
+      'aria-controls': viewportId(),
       'aria-orientation': horizontal() ? ('horizontal' as const) : undefined,
       'aria-valuemin': '0',
       'aria-valuemax': '100',

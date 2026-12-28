@@ -71,12 +71,14 @@ for (const arrival of ['before', 'after'] as const) {
       label: reference('label', 'for'),
       submenu: reference('submenu', 'aria-labelledby'),
       menu: reference('menu', 'aria-labelledby'),
+      scrollbar: reference('scrollbar', 'aria-controls'),
     }).toEqual({
       decrement: 'quantity',
       increment: 'quantity',
       label: 'quantity',
       submenu: targetId('subtrigger'),
       menu: targetId('trigger'),
+      scrollbar: 'messages',
     })
     expect(diagnostics).toEqual([])
   })

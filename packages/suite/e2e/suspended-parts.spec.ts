@@ -5,8 +5,14 @@ test('references follow suspended parts after a streamed render hydrates', async
   const warnings: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-    if (message.type() === 'warning') warnings.push(message.text())
+    const text = message.text()
+    // Firefox reports its own tracking protection for 127.0.0.1 as a page warning.
+    if (text.includes('classified as a bounce tracker')) return
+    // Mounting any ScrollArea.Scrollbar logs this in development (#213).
+    if (text.startsWith('[EFFECT_WRITES_OWN_SOURCE]') && text.includes('<ScrollArea.Scrollbar>'))
+      return
+    if (message.type() === 'error') errors.push(text)
+    if (message.type() === 'warning') warnings.push(text)
   })
   await page.goto('http://127.0.0.1:4174/?suspendedParts')
   await expect(page.locator('#app')).toHaveAttribute('data-hydrated', 'true')
@@ -20,6 +26,9 @@ test('references follow suspended parts after a streamed render hydrates', async
   await expect(input).toHaveId('quantity')
   for (const name of ['Increase', 'Decrease'])
     await expect(page.getByRole('button', { name })).toHaveAttribute('aria-controls', 'quantity')
+  const scrollbar = (name: string) => page.locator(`[role="scrollbar"][aria-label="${name}"]`)
+  await expect(scrollbar('Scroll messages')).toHaveAttribute('aria-controls', 'messages')
+  await expect(scrollbar('Scroll notes')).toHaveAttribute('aria-controls', 'notes')
   expect(warnings).toEqual([])
 
   await page.keyboard.press('Escape')
@@ -30,5 +39,25 @@ test('references follow suspended parts after a streamed render hydrates', async
   await expect(input).toBeFocused()
   await page.getByRole('button', { name: 'Increase' }).click()
   await expect(input).toHaveValue('4')
+  await scrollbar('Scroll messages').focus()
+  await page.keyboard.press('End')
+  await expect(scrollbar('Scroll messages')).toHaveAttribute('aria-valuenow', '100')
   expect(errors).toEqual([])
+})
+
+test('a scrollbar before its viewport has the right reference without JavaScript', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ javaScriptEnabled: false })
+  try {
+    const page = await context.newPage()
+    await page.goto('http://127.0.0.1:4174/?suspendedParts')
+    await expect(page.locator('#notes')).toHaveCount(1)
+    await expect(page.locator('[aria-label="Scroll notes"]')).toHaveAttribute(
+      'aria-controls',
+      'notes'
+    )
+  } finally {
+    await context.close()
+  }
 })
