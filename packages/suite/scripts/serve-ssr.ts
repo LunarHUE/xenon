@@ -139,7 +139,8 @@ const server = createServer((request, response) => {
                                                                   query.get('detachedTrigger'),
                                                                   query.get('placement') ===
                                                                     'before',
-                                                                  query.get('mode') === 'stream'
+                                                                  query.get('mode') === 'stream',
+                                                                  query.has('closed')
                                                                 )
                                                               : query.has('streamingLoading')
                                                                 ? await renderStreamingLoading(

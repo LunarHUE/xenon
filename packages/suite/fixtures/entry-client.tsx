@@ -110,6 +110,7 @@ hydrate(
       <DetachedTriggerFixture
         family={query.get('detachedTrigger') as DetachedTriggerFamily}
         before={query.get('placement') === 'before'}
+        closed={query.has('closed')}
       />
     ) : query.has('radioGroupSsr') ? (
       <RadioGroupSsr />
