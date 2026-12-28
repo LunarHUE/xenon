@@ -33,6 +33,7 @@ import type {
   PopoverContentProps,
 } from '../popover/popover'
 import { getOverlayHandleContext } from '../internal/overlay-handle'
+import { renderChildren } from '../internal/render-children'
 import { spread } from '../spread'
 
 /** Connect detached preview links and typed payload commands to one mounted root. */
@@ -185,12 +186,7 @@ function HoverCardRoot<T extends ValidComponent = 'div', Payload = unknown>(
       }}
     >
       {(state: PopoverRenderState<Payload>) => (
-        <Bridge>
-          {(() => {
-            const children = props.children
-            return typeof children === 'function' ? children(state) : children
-          })()}
-        </Bridge>
+        <Bridge>{renderChildren(props.children, state)}</Bridge>
       )}
     </Popover.Root>
   )
