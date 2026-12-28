@@ -24,6 +24,7 @@ import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { ListboxSsrFixture } from './listbox-ssr'
+import { StreamingLoading } from './streaming-loading'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
@@ -109,6 +110,11 @@ hydrate(
       />
     ) : query.has('radioGroupSsr') ? (
       <RadioGroupSsr />
+    ) : query.has('streamingLoading') ? (
+      <StreamingLoading
+        scene={query.get('streamingLoading')!}
+        boundary={query.get('boundary') ?? 'late'}
+      />
     ) : (
       <RoundOne asyncContent={query.has('async')} />
     ),
