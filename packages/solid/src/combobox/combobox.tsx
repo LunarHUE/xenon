@@ -154,6 +154,9 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
   const popupInput = untrack(() => props.inputPlacement === 'popup')
   const associations = isServer ? serverAssociations() : undefined
   const [idRevision, setIdRevision] = createSignal(0, { ownedWrite: true })
+  const invalidateIds = () => {
+    if (!isServer) setIdRevision((n) => n + 1)
+  }
   let contentIdRead: (() => string | undefined) | undefined
   const contentId = () => {
     idRevision()
@@ -161,10 +164,10 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
   }
   const registerContentId = (read: () => string | undefined) => {
     contentIdRead = read
-    setIdRevision((value) => value + 1)
+    invalidateIds()
     return () => {
       if (contentIdRead === read) contentIdRead = undefined
-      setIdRevision((value) => value + 1)
+      invalidateIds()
     }
   }
   let listIdRead: (() => string | undefined) | undefined
@@ -174,10 +177,10 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
   }
   const registerListId = (read: () => string | undefined) => {
     listIdRead = read
-    setIdRevision((n) => n + 1)
+    invalidateIds()
     return () => {
       if (listIdRead === read) listIdRead = undefined
-      setIdRevision((n) => n + 1)
+      invalidateIds()
     }
   }
   const optionIds = new Map<string, () => string | undefined>()
@@ -187,10 +190,10 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
   }
   const registerOptionId = (value: string, read: () => string | undefined) => {
     optionIds.set(value, read)
-    setIdRevision((n) => n + 1)
+    invalidateIds()
     return () => {
       if (optionIds.get(value) === read) optionIds.delete(value)
-      setIdRevision((n) => n + 1)
+      invalidateIds()
     }
   }
   const base = untrack(() => props.id) ?? `xenon-combobox-${createUniqueId()}`
@@ -349,7 +352,10 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
     optionId,
     registerOptionId,
     virtual,
-    setVirtual: (binding) => setVirtual(() => binding),
+    setVirtual(binding) {
+      // Only a highlighted option reads this, and events set the highlight.
+      if (!isServer) setVirtual(() => binding)
+    },
     activeMounted() {
       const list = virtual()
       const activeValue = engine().state.activeValue
@@ -730,7 +736,9 @@ function ComboboxValue(props: ComboboxValueProps): JSX.Element {
 function ComboboxArrow(props: ComponentProps<'div'>): JSX.Element {
   const rest = omit(props, 'ref')
   const positioning = useSelectionPositioner()
-  onCleanup(() => positioning.setArrow(undefined))
+  onCleanup(() => {
+    if (!isServer) positioning.setArrow(undefined)
+  })
   return (
     <div
       {...positioning.arrowProps()}
