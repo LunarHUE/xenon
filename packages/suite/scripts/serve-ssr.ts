@@ -60,6 +60,7 @@ const server = createServer((request, response) => {
         renderCommand,
         renderListboxSsr,
         renderPagination,
+        renderPartIds,
         renderStreamingLoading,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
       /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastGeneratedIds, toastChildren, tabsPanel, command, pagination, shortcutHints, stream, then the default fixture. */
@@ -146,7 +147,11 @@ const server = createServer((request, response) => {
                                                                     query.get('boundary') ?? 'late',
                                                                     query.has('chunked')
                                                                   )
-                                                                : render()
+                                                                : query.has('partIds')
+                                                                  ? await renderPartIds(
+                                                                      query.get('mode') === 'stream'
+                                                                    )
+                                                                  : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,
