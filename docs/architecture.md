@@ -249,6 +249,9 @@ Cross-cutting, and binding on everything built after this point.
   the tab stop until hydration. Options hold back their active attributes while
   hydrating, which clears a wrong active option from a shell streamed before an
   earlier option resolved.
+- `createShortcut` uses `createHydratedReference` for the platform and keyboard
+  layout, which the server cannot know. Hints keep the server's defaults until
+  hydration settles.
 
 ## Decisions taken for the toggle family
 
