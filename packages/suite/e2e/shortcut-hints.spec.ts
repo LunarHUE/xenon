@@ -21,7 +21,7 @@ const platforms = [
 
 for (const renderer of ['string', 'stream'])
   for (const { platform, aria, label, token, fires, silent } of platforms)
-    test(`shortcuts.roles.4 shortcuts.ssr.2: ${renderer} hints match the keys that fire on ${platform}`, async ({
+    test(`shortcuts.roles.4 shortcuts.ssr.2 shortcuts.ssr.3: ${renderer} hints match the keys that fire on ${platform}`, async ({
       page,
     }) => {
       const problems: string[] = []
@@ -40,7 +40,10 @@ for (const renderer of ['string', 'stream'])
       }, platform)
       const url = `http://127.0.0.1:4174/?shortcutHints${renderer === 'stream' ? '&stream' : ''}`
       const response = await page.goto(url)
-      expect(await response!.text()).toContain('aria-keyshortcuts="Control+S"')
+      const html = await response!.text()
+      expect(html).toContain('aria-keyshortcuts="Control+S"')
+      expect(html).toContain('data-active="false"')
+      expect(html).not.toContain('<li')
       const root = page.locator('#app')
       await expect(root).toHaveAttribute('data-hydrated', 'true')
 
@@ -48,11 +51,15 @@ for (const renderer of ['string', 'stream'])
       await expect(save).toHaveAttribute('aria-keyshortcuts', `${aria}+S`)
       await expect(save).toHaveAttribute('title', `${label} S`)
       await expect(save.locator('kbd')).toHaveText(`${token}+S`)
+      await expect(save).toHaveAttribute('data-active', 'true')
+      const help = page.getByRole('list', { name: 'Keyboard shortcuts' })
+      await expect(help.getByRole('listitem')).toHaveText([`${label} S`])
       const jump = page.getByRole('option', { name: 'Jump' })
       await expect(jump).toHaveAttribute('aria-keyshortcuts', `${aria}+J`)
       await expect(jump.locator('kbd kbd')).toHaveText([token, 'J'])
 
       await page.getByRole('combobox').focus()
+      await expect(help.getByRole('listitem')).toHaveText([`${label} S`, `${label} J`])
       for (const key of ['s', 'j']) await page.keyboard.press(`${silent}+${key}`)
       for (const key of ['s', 'j']) await page.keyboard.press(`${fires}+${key}`)
       await expect(page.locator('output')).toHaveText('save;jump;')
