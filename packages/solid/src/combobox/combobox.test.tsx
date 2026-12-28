@@ -1,6 +1,6 @@
 import { cleanup, render } from '@solidjs/testing-library'
 import { createSignal, flush } from 'solid-js'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Combobox } from './index'
 import { Field } from '../field'
 afterEach(cleanup)
@@ -511,4 +511,70 @@ test('Combobox Portal and Viewport preserve input focus, listbox semantics, and 
     view.unmount()
     mount.remove()
   }
+})
+
+describe('Combobox explicit children', () => {
+  const run = vi.fn()
+  beforeEach(() => run.mockClear())
+  function Counted() {
+    run()
+    return <Combobox.Item value="a">Apple</Combobox.Item>
+  }
+  test.each(['trigger', 'popup'] as const)(
+    'Content evaluates its children once with %s input placement',
+    (inputPlacement) => {
+      const view = render(() => (
+        <Combobox items={items} inputPlacement={inputPlacement} defaultOpen>
+          <Combobox.Positioner>
+            <Combobox.Content>
+              <Counted />
+            </Combobox.Content>
+          </Combobox.Positioner>
+        </Combobox>
+      ))
+      flush()
+      expect(view.container.querySelectorAll('[role=option]')).toHaveLength(1)
+      expect(run).toHaveBeenCalledTimes(1)
+    }
+  )
+  test('Viewport evaluates its children once inside Content', () => {
+    const view = render(() => (
+      <Combobox items={items} defaultOpen>
+        <Combobox.Positioner>
+          <Combobox.Content>
+            <Combobox.Viewport>
+              <Counted />
+            </Combobox.Viewport>
+          </Combobox.Content>
+        </Combobox.Positioner>
+      </Combobox>
+    ))
+    flush()
+    expect(view.container.querySelectorAll('[role=option]')).toHaveLength(1)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+  test('Viewport follows children that appear and disappear', () => {
+    const [shown, setShown] = createSignal(false)
+    const view = render(() => (
+      <Combobox items={items} inputPlacement="popup" defaultOpen>
+        <Combobox.Positioner>
+          <Combobox.Content>
+            <Combobox.Viewport>
+              {shown() ? <Combobox.Item value="c">Custom cherry</Combobox.Item> : undefined}
+            </Combobox.Viewport>
+          </Combobox.Content>
+        </Combobox.Positioner>
+      </Combobox>
+    ))
+    const labels = () =>
+      [...view.container.querySelectorAll('[role=option]')].map((option) => option.textContent)
+    flush()
+    expect(labels()).toEqual(['Apple', 'Apricot', 'Cherry'])
+    setShown(true)
+    flush()
+    expect(labels()).toEqual(['Custom cherry'])
+    setShown(false)
+    flush()
+    expect(labels()).toEqual(['Apple', 'Apricot', 'Cherry'])
+  })
 })

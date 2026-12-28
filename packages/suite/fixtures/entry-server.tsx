@@ -11,6 +11,8 @@ import { GroupSsrFixture } from './group-ssr'
 import { VirtualListFixture } from './virtual-list'
 import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
+import { ComboboxChildrenFixture } from './combobox-children'
+import { SuspendedParts } from './suspended-parts'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -92,7 +94,20 @@ export function renderRoutedDialog() {
   return generateHydrationScript() + renderToString(() => <RoutedDialogFixture />)
 }
 
+/** Buffer a stream whose suspended parts arrive after the shell that references them. */
+export async function renderSuspendedParts() {
+  return generateHydrationScript() + (await renderToStream(() => <SuspendedParts />))
+}
+
 /** Render the initial virtual window before the viewport can be measured. */
 export function renderVirtualList() {
   return generateHydrationScript() + renderToString(() => <VirtualListFixture />)
+}
+
+/** Render open comboboxes with explicit children, through the string or stream renderer. */
+export async function renderComboboxChildren(stream = false) {
+  const html = stream
+    ? await renderToStream(() => <ComboboxChildrenFixture />)
+    : renderToString(() => <ComboboxChildrenFixture />)
+  return generateHydrationScript() + html
 }
