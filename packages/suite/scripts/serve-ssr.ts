@@ -53,6 +53,7 @@ const server = createServer((request, response) => {
         renderShortcutHints,
         renderRadioGroupSsr,
         renderSelectSsr,
+        renderPartChildren,
         renderTabsPanel,
         renderCommand,
         renderListboxSsr,
@@ -106,20 +107,24 @@ const server = createServer((request, response) => {
                                             ? await renderPagination(query.has('stream'))
                                             : query.has('shortcutHints')
                                               ? await renderShortcutHints(query.has('stream'))
-                                            : query.has('stream')
-                                              ? await renderStream(query.has('async'))
-                                              : query.has('virtualList')
-                                                ? renderVirtualList()
-                                                : query.has('ssrRegistration')
-                                                  ? renderSsrRegistration()
-                                                  : query.has('radioGroupSsr')
-                                                    ? await renderRadioGroupSsr()
-                                                    : query.has('selectSsr')
-                                                      ? await renderSelectSsr(
-                                                          query.get('selectSsr'),
-                                                          query.get('mode') === 'stream'
-                                                        )
-                                                      : render()
+                                              : query.has('stream')
+                                                ? await renderStream(query.has('async'))
+                                                : query.has('virtualList')
+                                                  ? renderVirtualList()
+                                                  : query.has('ssrRegistration')
+                                                    ? renderSsrRegistration()
+                                                    : query.has('radioGroupSsr')
+                                                      ? await renderRadioGroupSsr()
+                                                      : query.has('selectSsr')
+                                                        ? await renderSelectSsr(
+                                                            query.get('selectSsr'),
+                                                            query.get('mode') === 'stream'
+                                                          )
+                                                        : query.has('partChildren')
+                                                          ? await renderPartChildren(
+                                                              query.get('mode') === 'stream'
+                                                            )
+                                                          : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,

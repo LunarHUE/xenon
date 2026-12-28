@@ -30,6 +30,7 @@ import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
 import { PaginationFixture } from './pagination'
+import { PartChildrenFixture } from './part-children'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -68,6 +69,8 @@ hydrate(
       <ListboxSsrFixture suspended={query.has('stream')} />
     ) : query.has('command') ? (
       <CommandFixture />
+    ) : query.has('partChildren') ? (
+      <PartChildrenFixture />
     ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (
