@@ -4,7 +4,7 @@ import { Dialogs } from './dialogs'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
-import { ToastFixture } from './toast'
+import { ToastChildrenFixture, ToastFixture } from './toast'
 import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
@@ -67,6 +67,17 @@ export function renderFloating() {
 /** Render the empty request-local toast provider and viewport for hydration tests. */
 export function renderToast() {
   return generateHydrationScript() + renderToString(() => <ToastFixture />)
+}
+
+/**
+ * Render notifications whose Title and Description have JSX children.
+ * @param stream - Buffer renderToStream output instead of using renderToString.
+ */
+export async function renderToastChildren(stream = false) {
+  const html = stream
+    ? await renderToStream(() => <ToastChildrenFixture />)
+    : renderToString(() => <ToastChildrenFixture />)
+  return generateHydrationScript() + html
 }
 
 /** Render date-only calendars from a shared civil-day snapshot for hydration. */

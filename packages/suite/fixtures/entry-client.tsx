@@ -13,7 +13,7 @@ import { Dialogs } from './dialogs'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
-import { ToastFixture } from './toast'
+import { ToastChildrenFixture, ToastFixture } from './toast'
 import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
@@ -45,6 +45,8 @@ hydrate(
       <SuspendedParts />
     ) : query.has('ssrRegistration') ? (
       <SsrRegistrationFixture />
+    ) : query.has('toastChildren') ? (
+      <ToastChildrenFixture />
     ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (
