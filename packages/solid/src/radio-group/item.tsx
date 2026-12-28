@@ -1,8 +1,9 @@
-import type { RadioItemHost, RadioValue } from '@xenon-ui/core'
-import { dynamic } from '@solidjs/web'
+import type { AnyPart, RadioItemHost, RadioValue } from '@xenon-ui/core'
+import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import { Show, createEffect, omit, onSettled } from 'solid-js'
+import { Show, createEffect, omit, onCleanup, onSettled } from 'solid-js'
 
+import { createHydratedReference } from '../field/hydrated-reference'
 import { callEventHandler } from '../internal/events'
 import { booleanAttribute, setRef } from '../internal/host'
 import { useRadioGroup } from './context'
@@ -58,10 +59,11 @@ function hostOf(as: ValidComponent | undefined): RadioItemHost {
  * falling back to its controlled value; native change events schedule checked
  * repair even when the author cancels selection.
  *
- * Registration occurs on settlement and unregisters with the owner. Item
- * description IDs precede group IDs. Other author host attributes override core
- * attributes, except native inputs omit author aria-checked so their checked
- * property remains authoritative. This component does not independently consume Field context.
+ * Registration occurs while rendering on the server, on settlement in the client,
+ * and unregisters with the owner. Item description IDs precede group IDs. Other
+ * author host attributes override core attributes, except native inputs omit
+ * author aria-checked so their checked property remains authoritative. This
+ * component does not independently consume Field context.
  * Toolbar.Button composition delegates tab stops, toolbar-axis arrows, Home, and
  * End to the toolbar without changing selection. Cross-axis keys retain group behavior.
  */
@@ -102,6 +104,7 @@ export function RadioGroupItem<T extends ValidComponent = 'input'>(
     entry.input = node
   }
 
+  if (isServer) onCleanup(context.register(entry))
   onSettled(() => context.register(entry))
 
   createEffect(
@@ -110,6 +113,17 @@ export function RadioGroupItem<T extends ValidComponent = 'input'>(
       if (entry.input) entry.input.defaultChecked = value
     }
   )
+
+  const tabindex = createHydratedReference(() =>
+    context.tabindex(own.value, host(), typeof own.as === 'string')
+  )
+  const part = (): AnyPart => {
+    const { attrs, on } = context.part(own.value, {
+      host: host(),
+      describedBy: own['aria-describedby'],
+    })
+    return { attrs: { ...attrs, tabindex: tabindex() } as AnyPart['attrs'], on }
+  }
 
   /** Gate author activation and wrap native change before composing core handlers. */
   const merged = () => {
@@ -132,15 +146,7 @@ export function RadioGroupItem<T extends ValidComponent = 'input'>(
   const Host = dynamic(() => (own.as ?? 'input') as ValidComponent)
   return (
     <>
-      <Host
-        ref={ref}
-        {...spread(
-          composed.part(
-            context.part(own.value, { host: host(), describedBy: own['aria-describedby'] })
-          ),
-          merged()
-        )}
-      />
+      <Host ref={ref} {...spread(composed.part(part()), merged())} />
       <Show when={mirrored()}>
         <input
           type="radio"

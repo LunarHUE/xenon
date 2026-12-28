@@ -21,9 +21,11 @@ import { VirtualListFixture } from './virtual-list'
 import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
+import { ListboxSsrFixture } from './listbox-ssr'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
+import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
 
@@ -54,6 +56,8 @@ hydrate(
       <ToastChildrenFixture />
     ) : query.has('selectSsr') ? (
       <SelectSsrFixture variant={query.get('selectSsr') as SelectSsrVariant} />
+    ) : query.has('listboxSsr') ? (
+      <ListboxSsrFixture suspended={query.has('stream')} />
     ) : query.has('command') ? (
       <CommandFixture />
     ) : query.has('routedDialog') ? (
@@ -80,6 +84,8 @@ hydrate(
       <PositioningFixture />
     ) : query.has('dialogs') ? (
       <Dialogs />
+    ) : query.has('radioGroupSsr') ? (
+      <RadioGroupSsr />
     ) : (
       <RoundOne asyncContent={query.has('async')} />
     ),
