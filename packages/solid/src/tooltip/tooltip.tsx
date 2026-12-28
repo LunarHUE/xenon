@@ -37,6 +37,7 @@ import type {
   PopoverViewportProps,
 } from '../popover/popover'
 import { getOverlayHandleContext } from '../internal/overlay-handle'
+import { renderChildren } from '../internal/render-children'
 import { tokens } from '../field/context'
 import { spread } from '../spread'
 import { TooltipProvider, createTooltipGroup, useTooltipProvider } from './provider'
@@ -240,12 +241,7 @@ function TooltipRoot<T extends ValidComponent = 'div', Payload = unknown>(
         closeOnEscape={behavior().closeOnEscape}
       >
         {(state: PopoverRenderState<Payload>) => (
-          <Bridge context={context}>
-            {(() => {
-              const children = props.children
-              return typeof children === 'function' ? children(state) : children
-            })()}
-          </Bridge>
+          <Bridge context={context}>{renderChildren(props.children, state)}</Bridge>
         )}
       </Popover>
     </Context>

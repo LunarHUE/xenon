@@ -106,7 +106,8 @@ function hostOf(as: ValidComponent | undefined): ToggleHost {
  * Controlled mode is determined whenever value is read. onValueChange fires only
  * for accepted activation, never initialization or navigation. In single mode,
  * setting value to undefined releases control to internal state.
- * Item registration occurs after settling; direction is sampled after the root
+ * Item registration occurs after settling, so server output leaves every item
+ * tabbable until the client registry exists. Direction is sampled after the root
  * settles, without observing later ancestor dir changes. Each item keydown re-reads
  * document order first, so navigation follows hosts that a keyed list moved without
  * remounting. Navigation updates active immediately and focuses its registered host
@@ -150,8 +151,9 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
   const controlled = () => own.value !== undefined
   const current = () => own.value ?? internal()
 
-  /** Resolves the first registered entry with this current value; callers must avoid duplicate keys. */
-  const entryFor = (value: string) => entries().find((entry) => entry.value() === value)
+  /** Resolves the first entry with this current value; callers must avoid duplicate keys. */
+  const entryFor = (items: ToggleGroupEntry[], value: string) =>
+    items.find((entry) => entry.value() === value)
 
   /** Stores a proposal only while uncontrolled, then notifies the current callback. */
   const change = (next: GroupValue) => {
@@ -166,15 +168,15 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
       value: current(),
       active: stop,
       disabled: disabled(),
-      itemDisabled: (value) => entryFor(value)?.disabled() ?? false,
-      host: (value) => entryFor(value)?.host() ?? 'button',
+      itemDisabled: (value) => entryFor(items, value)?.disabled() ?? false,
+      host: (value) => entryFor(items, value)?.host() ?? 'button',
       orientation: orientation(),
       direction: own.dir ?? ambient(),
       loop: own.loop ?? true,
       onValueChange: change,
       onActiveChange: (value) => {
         activate(value)
-        onSettled(() => entryFor(value)?.el?.focus())
+        onSettled(() => entryFor(entries(), value)?.el?.focus())
       },
     })
   const engine = createMemo(() => build(entries()))
@@ -207,8 +209,11 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
 
   const context: ToggleGroupContextValue = {
     register,
+    // An item the registry lacks, as on the server, gets a part of its own. It keeps its
+    // host and disabled state, and stays reachable by Tab while no arrow keys work.
     part: (entry) => {
-      const part = engine().parts.item(entry.value())
+      const source = entries().includes(entry) ? engine() : build([entry])
+      const part = source.parts.item(entry.value())
       return {
         ...part,
         on: {

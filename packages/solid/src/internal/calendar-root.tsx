@@ -15,6 +15,7 @@ import type {
   CalendarEngineOptions,
 } from './calendar-context'
 import type { CalendarBaseProps, CalendarRenderState } from './calendar-types'
+import { renderChildren } from './render-children'
 
 /** Internal props after public overloads establish a matching value and adapter type. */
 export type InternalCalendarProps = CalendarBaseProps<unknown, unknown, ValidComponent> & {
@@ -261,12 +262,7 @@ export function createCalendarRoot(
     'fixedWeeks'
   )
   const children = createMemo(() => (
-    <CalendarContext value={context}>
-      {(() => {
-        const children = props.children
-        return typeof children === 'function' ? children(state) : children
-      })()}
-    </CalendarContext>
+    <CalendarContext value={context}>{renderChildren(props.children, state)}</CalendarContext>
   ))
   const Host = dynamic(() => own.as ?? 'div')
   const output = (

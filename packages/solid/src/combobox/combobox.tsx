@@ -33,6 +33,7 @@ import type { SelectionPopupProps, SelectionPopupSource } from '../internal/sele
 import { spread } from '../spread'
 import { OverlayPortal } from '../internal/overlay-portal'
 import { subscribeFormReset } from '../internal/form-reset'
+import { renderChildren } from '../internal/render-children'
 import { VirtualList, useVirtualList } from '../virtual-list/virtual-list'
 import type { VirtualItem, VirtualOptions, VirtualizerHandle } from '../virtual-list/virtual-list'
 
@@ -878,7 +879,7 @@ function CollectionChildren(props: { children: ComboboxCollectionChildren }): JS
   const items = createProjection<Option[]>(() => [...context.engine().state.items], [], {
     key: 'value',
   })
-  return <>{typeof props.children === 'function' ? props.children(items) : props.children}</>
+  return <>{renderChildren<readonly Option[]>(props.children, items)}</>
 }
 
 /** Default option markup shared by Content and Viewport. */

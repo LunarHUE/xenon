@@ -36,6 +36,7 @@ import type { OverlayHandle } from '../internal/overlay-handle'
 import { OverlayPortal } from '../internal/overlay-portal'
 import { FloatingViewport } from '../internal/floating-viewport'
 import type { FloatingViewportProps } from '../internal/floating-viewport'
+import { renderChildren } from '../internal/render-children'
 
 /** A handle connecting detached triggers to one mounted popover root. */
 export type PopoverHandle<Payload = unknown> = OverlayHandle<Payload, Context>
@@ -408,12 +409,7 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
     },
   }
   const inner = createMemo(() => (
-    <PopoverContext value={context}>
-      {(() => {
-        const children = props.children
-        return typeof children === 'function' ? children(state) : children
-      })()}
-    </PopoverContext>
+    <PopoverContext value={context}>{renderChildren(props.children, state)}</PopoverContext>
   ))
   const Host = dynamic(() => own.as ?? 'div')
   const element = (
