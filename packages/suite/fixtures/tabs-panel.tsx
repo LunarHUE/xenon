@@ -19,7 +19,22 @@ function Example(props: { name: string; children: JSX.Element }) {
   )
 }
 
-/** Selected panels that do and do not contain something to focus. */
+/** Tabs whose selected value has a panel but no tab. */
+function MissingTab() {
+  return (
+    <Tabs defaultValue="billing">
+      <Tabs.List aria-label="Account">
+        <Tabs.Tab value="profile">Profile</Tabs.Tab>
+        <Tabs.Tab value="team">Team</Tabs.Tab>
+      </Tabs.List>
+      <Tabs.Panel value="profile">Profile panel</Tabs.Panel>
+      <Tabs.Panel value="team">Team panel</Tabs.Panel>
+      <Tabs.Panel value="billing">Billing panel</Tabs.Panel>
+    </Tabs>
+  )
+}
+
+/** Selected panels that do and do not contain something to focus, and a selection without a tab. */
 export function TabsPanelFixture() {
   return (
     <main>
@@ -32,6 +47,7 @@ export function TabsPanelFixture() {
       <Example name="Text">
         <p>Text only</p>
       </Example>
+      <MissingTab />
     </main>
   )
 }
