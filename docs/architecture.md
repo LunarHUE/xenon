@@ -237,6 +237,14 @@ Cross-cutting, and binding on everything built after this point.
   attribute writes while it hydrates, so a client value that is right on the
   first read never reaches the DOM. `createHydratedReference` reads undefined
   until hydration settles, so the live ID arrives as a change and is written.
+- Listbox with option children defers its root's tab stop, `aria-activedescendant`
+  and `data-empty` with the same markers. Its options never use markers, because
+  content in a `Loading` boundary streams after the root is finalized. Each one
+  decides whether it is active as it renders, expecting the requested and selected
+  values to follow. When such a value is disabled or never renders, the root keeps
+  the tab stop until hydration. Options hold back their active attributes while
+  hydrating, which clears a wrong active option from a shell streamed before an
+  earlier option resolved.
 
 ## Decisions taken for the toggle family
 

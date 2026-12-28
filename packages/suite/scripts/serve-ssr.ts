@@ -53,6 +53,7 @@ const server = createServer((request, response) => {
         renderSelectSsr,
         renderTabsPanel,
         renderCommand,
+        renderListboxSsr,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
       /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastChildren, tabsPanel, command, stream, then the default fixture. */
       const query = new URL(request.url ?? '/', 'http://localhost').searchParams
@@ -94,6 +95,8 @@ const server = createServer((request, response) => {
                                     ? await renderTabsPanel(query.has('stream'))
                                     : query.has('command')
                                       ? await renderCommand(query.has('stream'))
+                                      : query.has('listboxSsr')
+                                        ? await renderListboxSsr(query.has('stream'))
                                       : query.has('stream')
                                         ? await renderStream(query.has('async'))
                                         : query.has('virtualList')
