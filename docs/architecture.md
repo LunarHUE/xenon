@@ -227,14 +227,20 @@ Cross-cutting, and binding on everything built after this point.
   pending functions are preserved rather than reparsing the output or rendering
   user children twice. This adapter depends on the installed Solid SSR node
   representation and is covered by string, stream and hydration regressions.
+- A suspended `<Loading>` boundary streams its content as a separate fragment,
+  which never passes through the component that created the markers in it. When
+  that component finishes, `internal/server-attributes.ts` wraps the `resolve` and
+  `ssr` functions on the render's `sharedConfig.context`, which boundaries
+  serialize through, and replaces the remaining markers there. The wrapper goes
+  on once per render. Field, Resizable and every overlay share this code.
 - Custom `as` components receive real association prop values, not markers,
   because they may inspect or merge them. Their forward references, and metadata
   introduced after an asynchronous boundary has already streamed, still require
-  explicit author IDs. This finalization applies to synchronously rendered
-  native hosts; it is not a general deferred-attribute API for Solid.
+  explicit author IDs. This finalization applies to native hosts; it is not a
+  general deferred-attribute API for Solid.
 - ScrollArea serializes the generated viewport ID instead of a marker, then
   replaces it with the author ID. A Scrollbar can sit in a boundary that streams
-  separately, which finalization never reaches, and the generated ID is still
+  separately, where only markers are replaced, and the generated ID is still
   right there for a Viewport without an author ID.
 - NumberField, Menu and ScrollArea repair references to a part that suspends while
   the shell streams. The server can only write the fallback ID there, and Solid skips

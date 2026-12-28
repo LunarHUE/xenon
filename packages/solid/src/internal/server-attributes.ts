@@ -1,5 +1,9 @@
 import { escape, resolveSSRNode, ssrAttribute } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
+import { sharedConfig } from 'solid-js/internal'
+
+/** The render state a Loading boundary serializes its content through. */
+type RenderContext = NonNullable<typeof sharedConfig.context>
 
 /** Deferred attributes by their serialized marker, such as ` for="xenon-field-<uuid>-0"`. */
 type Attributes = Map<string, () => string>
@@ -12,6 +16,44 @@ function replaceMarkers(html: string, find: (namespace: string) => Attributes | 
     const read = find(namespace)?.get(marker)
     return read ? read() : marker
   })
+}
+
+/** Finished collectors of each render, by namespace. */
+const renders = new WeakMap<RenderContext, Map<string, Attributes>>()
+
+/**
+ * Returns the current render's finished collectors. The first call in a render also
+ * makes its Loading boundaries replace those collectors' markers.
+ *
+ * Solid streams a suspended boundary as its own fragment, which never passes through the
+ * component that created the markers in it. Fragments with pending holes are left for the
+ * pass that fills them. Markers of an unfinished collector belong to a boundary that did
+ * not suspend, whose output its component still finalizes.
+ */
+function finishedCollectors(): Map<string, Attributes> | undefined {
+  // Each boundary renders with a context derived from the one around it.
+  let context = sharedConfig.context
+  while (context && !Object.hasOwn(context, 'resolve'))
+    context = Object.getPrototypeOf(context) as RenderContext | undefined
+  if (!context) return undefined
+  const existing = renders.get(context)
+  if (existing) return existing
+
+  const collectors = new Map<string, Attributes>()
+  renders.set(context, collectors)
+  const finalize = (node: ReturnType<RenderContext['resolve']>) => {
+    if (node.h?.length) return node
+    const html = typeof node.t === 'string' ? node.t : node.t[0]!
+    const find = (namespace: string) => collectors.get(namespace)
+    if (!html.includes('="xenon-')) return node
+    // Reading inside a hole lets Solid retry when an author ID is still pending.
+    const replaced = () => ({ ...node, t: replaceMarkers(html, find), h: undefined, p: undefined })
+    return resolveSSRNode(replaced) as typeof node
+  }
+  const { resolve, ssr } = context
+  context.resolve = (value) => finalize(resolve(value))
+  context.ssr = (template, ...values) => finalize(ssr(template, ...values))
+  return collectors
 }
 
 /**
@@ -37,8 +79,8 @@ export function serverAttributes<Name extends string>(prefix: string) {
 
   /**
    * Allocates a marker to place in one supported attribute. The reader runs during
-   * finalization and must remain valid for later streaming holes. Final values
-   * use Solid's attribute escaping/serialization, including omission for undefined.
+   * finalization and must remain valid for later streaming holes and fragments. Final
+   * values use Solid's attribute escaping/serialization, including omission for undefined.
    */
   const attribute = (name: Name, read: () => string | boolean | undefined): string => {
     const marker = `${namespace}-${attributes.size}`
@@ -59,8 +101,9 @@ export function serverAttributes<Name extends string>(prefix: string) {
 
   /**
    * Resolves SSR output and replaces this collector's markers in its template segments,
-   * then the references that hold a generated ID. Wraps pending holes recursively and copies their enumerable annotations; mutates the
-   * resolved node.
+   * then the references that hold a generated ID. Wraps pending holes recursively and
+   * copies their enumerable annotations; mutates the resolved node. Suspended Loading
+   * boundaries replace markers in their own fragments from here on.
    */
   const finish = (element: unknown): JSX.Element => {
     // Use Solid's resolver rather than rendering children again or parsing HTML.
@@ -73,6 +116,7 @@ export function serverAttributes<Name extends string>(prefix: string) {
     })
     // Retain enumerable annotations carried by Solid's pending functions.
     node.h = node.h.map((hole) => Object.assign(() => finish(hole()), hole))
+    finishedCollectors()?.set(namespace, attributes)
     return node as unknown as JSX.Element
   }
 
