@@ -1,5 +1,5 @@
 import type { ComponentProps, JSX } from '@solidjs/web'
-import { Show, createSignal } from 'solid-js'
+import { Loading, Show, createMemo, createSignal } from 'solid-js'
 import { Tabs } from '../tabs'
 
 export { generateHydrationScript, hydrate, renderToStream, renderToString } from '@solidjs/web'
@@ -56,6 +56,108 @@ export function PanelTabStop(props: { kind: PanelKind }): JSX.Element {
       </Tabs>
       <button id="add" onClick={() => setExtra(true)}>
         Add
+      </button>
+    </main>
+  )
+}
+
+/** Tabs a, b and c whose c tab can be missing or disabled, and whose tabs can suspend. */
+export interface SelectionOptions {
+  /** Selection passed as value when controlled, otherwise as defaultValue. */
+  value?: string
+  controlled?: boolean
+  c?: 'absent' | 'disabled'
+  /** Render the panels before the list. */
+  panelsFirst?: boolean
+  /** Render every tab and panel through a component host. */
+  component?: boolean
+  /** Tabs that resolve behind a Loading boundary. */
+  late?: readonly string[]
+}
+
+const TabHost = (props: ComponentProps<'span'>) => <span {...props} />
+
+/** Panels a, b and c always mount; the options decide which tabs do. */
+export function Selection(props: { options: SelectionOptions }): JSX.Element {
+  // Each test renders fixed options, so these are read once.
+  // eslint-disable-next-line solid/reactivity
+  const { value: initial, controlled, c, panelsFirst, component, late } = props.options
+  const [value, setValue] = createSignal(initial)
+  const [shown, setShown] = createSignal(c !== 'absent')
+
+  const Tab = (tab: { value: string }) => (
+    <Tabs.Tab
+      as={component ? (TabHost as unknown as 'button') : 'button'}
+      value={tab.value}
+      disabled={tab.value === 'c' && c === 'disabled'}
+      data-tab={tab.value}
+    >
+      {tab.value}
+    </Tabs.Tab>
+  )
+  const Late = (tab: { value: string }) => {
+    const ready = createMemo(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      return true
+    })
+    return <span>{ready() ? <Tab value={tab.value} /> : null}</span>
+  }
+  const Entry = (tab: { value: string }) => (
+    <Show when={late?.includes(tab.value)} fallback={<Tab value={tab.value} />}>
+      <Loading fallback={<span>Loading</span>}>
+        <Late value={tab.value} />
+      </Loading>
+    </Show>
+  )
+  const List = () => (
+    <Tabs.List aria-label="Account">
+      <Entry value="a" />
+      <Entry value="b" />
+      <Show when={shown()}>
+        <Entry value="c" />
+      </Show>
+    </Tabs.List>
+  )
+  const Panel = (panel: { value: string }) => (
+    <Tabs.Panel
+      as={component ? (Host as unknown as 'div') : 'div'}
+      value={panel.value}
+      data-panel={panel.value}
+    >
+      {panel.value}
+    </Tabs.Panel>
+  )
+  const Panels = () => (
+    <>
+      <Panel value="a" />
+      <Panel value="b" />
+      <Panel value="c" />
+    </>
+  )
+  const Body = () => (
+    <>
+      <Show when={panelsFirst}>
+        <Panels />
+      </Show>
+      <List />
+      <Show when={!panelsFirst}>
+        <Panels />
+      </Show>
+    </>
+  )
+  return (
+    <main>
+      {controlled ? (
+        <Tabs value={value()} onValueChange={setValue}>
+          <Body />
+        </Tabs>
+      ) : (
+        <Tabs defaultValue={initial}>
+          <Body />
+        </Tabs>
+      )}
+      <button id="toggle" onClick={() => setShown((current) => !current)}>
+        Toggle c
       </button>
     </main>
   )

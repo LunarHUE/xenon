@@ -1,12 +1,22 @@
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
-import type { TabsOptions } from '@xenon-ui/core'
+import type { TabsOptions, TabsResult } from '@xenon-ui/core'
 import type { AnyPart, CompositeDirection } from '@xenon-ui/core'
 import { tabs } from '@xenon-ui/core'
 import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import { createMemo, createSignal, createUniqueId, omit, onSettled, untrack } from 'solid-js'
+import {
+  createMemo,
+  createSignal,
+  createUniqueId,
+  isHydrating,
+  omit,
+  onSettled,
+  untrack,
+} from 'solid-js'
 
+import { serverAssociations } from '../field/server-associations'
+import type { Association } from '../field/server-associations'
 import { TabsContext } from './context'
 import type { TabEntry, TabsContextValue } from './context'
 import { TabsList, TabsPanel, TabsTab } from './parts'
@@ -41,6 +51,10 @@ export type TabsProps<T extends ValidComponent = 'div'> = Omit<
     as?: T
   }
 
+/** Attributes that follow the selection, which the server knows only once every tab has registered. */
+const TAB_SELECTION = ['tabindex', 'aria-selected', 'data-state', 'data-selected'] as const
+const PANEL_SELECTION = ['tabindex', 'hidden', 'data-state', 'data-selected'] as const
+
 /** Sorts entries with known hosts by DOM position; missing hosts compare equally. */
 function byDomOrder(a: TabEntry, b: TabEntry): number {
   if (!a.el || !b.el) return 0
@@ -58,7 +72,9 @@ function byDomOrder(a: TabEntry, b: TabEntry): number {
  * focus after settling; leaving the list clears the focused value so the selected
  * tab regains the tab stop. Ambient direction is sampled after settling without
  * observing later ancestor changes. Author root attributes override core hooks.
- * Server reads rebuild from registrations collected so far. Generated tab/panel
+ * Server reads rebuild from registrations collected so far, and the root resolves
+ * the selection once its own children have registered. Tabs that stream later keep
+ * that selection, so served markup never selects two. Generated tab/panel
  * IDs share a stable per-value ordinal; explicit IDs are claimed only on the client.
  */
 function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.Element {
@@ -105,10 +121,18 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   const direction = () => own.dir ?? ambient()
   const disabled = () => booleanAttribute(own.disabled)
   const controlled = () => own.value !== undefined
-  const current = () => own.value ?? internal()
+  /** Selection the server settled on for its markup, set once the root's tabs have registered. */
+  let served: string | undefined
+  const current = () => served ?? own.value ?? internal()
 
   let registered: TabEntry[] = []
-  const items = createMemo(() => entries().map((entry) => entry.value()))
+  // Until a first tab hydrates, keep showing the panel the server chose without any tab.
+  let awaitingTabs = isHydrating()
+  const items = createMemo(() => {
+    const values = entries().map((entry) => entry.value())
+    const selected = current()
+    return !values.length && awaitingTabs && selected !== undefined ? [selected] : values
+  })
   const entryOf = (value: string) =>
     (isServer ? registered : entries()).find((entry) => entry.value() === value)
 
@@ -121,9 +145,9 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     if (selected !== undefined && !values.includes(selected)) values.push(selected)
     return values
   }
-  const build = () =>
+  const build = (list: readonly string[]) =>
     tabs<string>({
-      items: isServer ? serverItems() : items(),
+      items: list,
       ids: {
         tab: (value) => idFor('tab', value),
         panel: (value) => idFor('panel', value),
@@ -146,11 +170,31 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
         onSettled(() => entryOf(value)?.el?.focus())
       },
     })
-  const result = createMemo(build)
-  const engine = () => (isServer ? build() : result())
+  const result = createMemo(() => build(items()))
+  const engine = () => (isServer ? build(serverItems()) : result())
+  const associations = isServer ? serverAssociations() : undefined
+  let finished = false
+  /** Swaps selection attributes for markers that finish resolves against the served selection. */
+  const deferred = (
+    read: (parts: TabsResult<string>['parts']) => AnyPart,
+    names: readonly Association[],
+    element: boolean
+  ): AnyPart => {
+    const part = read(engine().parts)
+    if (!associations || !element || finished) return part
+    type Attrs = Record<string, string | number | boolean | undefined>
+    const attrs = { ...part.attrs } as Attrs
+    for (const name of names)
+      attrs[name] = associations.attribute(name, () => {
+        const value = (read(engine().parts).attrs as Attrs)[name]
+        return typeof value === 'number' ? String(value) : value
+      })
+    return { ...part, attrs: attrs as AnyPart['attrs'] }
+  }
   /** Sorts on addition and removes by identity; the root observer handles retained host moves. */
   const register = (entry: TabEntry) => {
     registered = [...registered, entry].sort(byDomOrder)
+    awaitingTabs = false
     if (!isServer) setEntries(registered)
     return () => {
       registered = registered.filter((other) => other !== entry)
@@ -164,8 +208,9 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     probePanel: (value, next) =>
       setFocusable((prev) => (prev[value] === next ? prev : { ...prev, [value]: next })),
     listPart: () => engine().parts.list,
-    tabPart: (value) => engine().parts.tab(value),
-    panelPart: (value) => engine().parts.panel(value),
+    tabPart: (value, element) => deferred((parts) => parts.tab(value), TAB_SELECTION, element),
+    panelPart: (value, element) =>
+      deferred((parts) => parts.panel(value), PANEL_SELECTION, element),
     orientation,
     disabled,
   }
@@ -205,11 +250,20 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   })
 
   const Host = dynamic(() => (own.as ?? 'div') as ValidComponent)
-  return (
+  const element = (
     <Host ref={ref} {...spread(part(), { ...rest })}>
       {content()}
     </Host>
   )
+  // A selection without a tab falls back as it does in the client. With no tabs at all,
+  // they may still be streaming, so the selection stands.
+  if (isServer && registered.length) {
+    const values = registered.map((entry) => entry.value())
+    served = untrack(() => build(values).state.value)
+  }
+  finished = true
+  // eslint-disable-next-line solid/components-return-once -- isServer is fixed for this runtime.
+  return associations ? associations.finish(element) : element
 }
 
 /** Tabs root with List, Tab, and Panel parts that require its context. Panels stay mounted while inactive. */
