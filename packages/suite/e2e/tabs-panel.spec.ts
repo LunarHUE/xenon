@@ -14,7 +14,7 @@ for (const [renderer, query] of [
       if (message.type() === 'error' || message.type() === 'warning') problems.push(message.text())
     })
     const response = await page.goto(`http://127.0.0.1:4174/${query}`)
-    expect((await response!.text()).match(/role="tabpanel"[^>]*tabindex="0"/g)).toHaveLength(4)
+    expect((await response!.text()).match(/role="tabpanel"[^>]*tabindex="0"/g)).toHaveLength(7)
     const root = page.locator('#app')
     await expect(root).toHaveAttribute('data-hydrated', 'true')
     await expect(root).toHaveAttribute('data-preserved', 'true')
@@ -87,5 +87,31 @@ for (const query of ['?tabsPanel', '?tabsPanel&stream']) {
     await expect(page.getByRole('tab', { name: 'Profile', exact: true })).toBeFocused()
     await expectAccount(page, 'Profile')
     expect(problems).toEqual([])
+  })
+
+  test(`tabs.roles.7: a value changed while hydrating leaves one tab selected from ${query}`, async ({
+    page,
+  }) => {
+    await page.goto(url)
+    await expect(page.locator('#app')).toHaveAttribute('data-hydrated', 'true')
+    for (const from of ['settled', 'effect', 'child']) {
+      const root = page.getByRole('region', { name: `Restored from ${from}`, exact: true })
+      const tab = (name: string) => root.getByRole('tab', { name, exact: true })
+      const expectOnly = async (name: string) => {
+        await expect(root.getByRole('tab', { selected: true })).toHaveText([name])
+        await expect(root.locator('[role="tab"][data-selected]')).toHaveText([name])
+        await expect(root.locator('[role="tab"][tabindex="0"]')).toHaveText([name])
+        await expect(root.getByRole('tabpanel')).toHaveText([`${name} panel`])
+      }
+      await expectOnly('Sent')
+      await expect(tab('Archive')).toBeEnabled()
+      await expect(tab('Archive')).not.toHaveAttribute('data-disabled')
+
+      await tab('Archive').click()
+      await expectOnly('Archive')
+      await page.keyboard.press('ArrowRight')
+      await expect(tab('Draft')).toBeFocused()
+      await expectOnly('Draft')
+    }
   })
 }

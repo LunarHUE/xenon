@@ -1,5 +1,5 @@
 import type { ComponentProps, JSX } from '@solidjs/web'
-import { Loading, Show, createMemo, createSignal } from 'solid-js'
+import { Loading, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js'
 import { Tabs } from '../tabs'
 
 export { generateHydrationScript, hydrate, renderToStream, renderToString } from '@solidjs/web'
@@ -73,23 +73,38 @@ export interface SelectionOptions {
   component?: boolean
   /** Tabs that resolve behind a Loading boundary. */
   late?: readonly string[]
+  /** Select another value and enable c while hydrating, as restoring saved state does. */
+  restore?: { value: string; from: 'settled' | 'effect' | 'child' }
 }
 
 const TabHost = (props: ComponentProps<'span'>) => <span {...props} />
+
+/** Runs a callback from a component inside Tabs once it settles. */
+function Settled(props: { run: () => void }): JSX.Element {
+  onSettled(() => props.run())
+  return null
+}
 
 /** Panels a, b and c always mount; the options decide which tabs do. */
 export function Selection(props: { options: SelectionOptions }): JSX.Element {
   // Each test renders fixed options, so these are read once.
   // eslint-disable-next-line solid/reactivity
-  const { value: initial, controlled, c, panelsFirst, component, late } = props.options
+  const { value: initial, controlled, c, panelsFirst, component, late, restore } = props.options
   const [value, setValue] = createSignal(initial)
   const [shown, setShown] = createSignal(c !== 'absent')
+  const [disabled, setDisabled] = createSignal(c === 'disabled')
+  const change = () => {
+    setValue(restore?.value)
+    setDisabled(false)
+  }
+  if (restore?.from === 'settled') onSettled(change)
+  if (restore?.from === 'effect') createEffect(() => undefined, change)
 
   const Tab = (tab: { value: string }) => (
     <Tabs.Tab
       as={component ? (TabHost as unknown as 'button') : 'button'}
       value={tab.value}
-      disabled={tab.value === 'c' && c === 'disabled'}
+      disabled={tab.value === 'c' && disabled()}
       data-tab={tab.value}
     >
       {tab.value}
@@ -136,6 +151,7 @@ export function Selection(props: { options: SelectionOptions }): JSX.Element {
   )
   const Body = () => (
     <>
+      {restore?.from === 'child' && <Settled run={change} />}
       <Show when={panelsFirst}>
         <Panels />
       </Show>
