@@ -1,7 +1,7 @@
 import { escape, resolveSSRNode, ssrAttribute } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
 
-/** Attribute names eligible for deferred serialization: ID references and collection state. */
+/** Attribute names eligible for deferred serialization: ID references, roving tab stops, and collection state. */
 export type Association =
   | 'id'
   | 'aria-label'
@@ -10,6 +10,7 @@ export type Association =
   | 'aria-describedby'
   | 'aria-controls'
   | 'aria-activedescendant'
+  | 'tabindex'
   | 'aria-selected'
   | 'aria-disabled'
   | 'hidden'

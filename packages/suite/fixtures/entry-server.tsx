@@ -15,6 +15,7 @@ import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
+import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
 
@@ -152,4 +153,9 @@ export async function renderTabsPanel(stream = false) {
 /** Render parts that register with their root during setup, with matching hydration markers. */
 export function renderSsrRegistration() {
   return generateHydrationScript() + renderToString(() => <SsrRegistrationFixture />)
+}
+
+/** Buffer a stream of radio groups, one of whose checked items arrives after the shell. */
+export async function renderRadioGroupSsr() {
+  return generateHydrationScript() + (await renderToStream(() => <RadioGroupSsr />))
 }

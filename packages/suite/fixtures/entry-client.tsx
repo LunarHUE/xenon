@@ -24,6 +24,7 @@ import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
+import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
 
@@ -80,6 +81,8 @@ hydrate(
       <PositioningFixture />
     ) : query.has('dialogs') ? (
       <Dialogs />
+    ) : query.has('radioGroupSsr') ? (
+      <RadioGroupSsr />
     ) : (
       <RoundOne asyncContent={query.has('async')} />
     ),

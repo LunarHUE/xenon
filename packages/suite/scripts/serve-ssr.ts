@@ -49,6 +49,7 @@ const server = createServer((request, response) => {
         renderComboboxChildren,
         renderSuspendedParts,
         renderSsrRegistration,
+        renderRadioGroupSsr,
         renderSelectSsr,
         renderTabsPanel,
         renderCommand,
@@ -93,12 +94,14 @@ const server = createServer((request, response) => {
                                     ? await renderTabsPanel(query.has('stream'))
                                     : query.has('command')
                                       ? await renderCommand(query.has('stream'))
-                                    : query.has('stream')
-                                      ? await renderStream(query.has('async'))
-                                      : query.has('virtualList')
-                                        ? renderVirtualList()
-                                        : query.has('ssrRegistration')
-                                          ? renderSsrRegistration()
+                                      : query.has('stream')
+                                        ? await renderStream(query.has('async'))
+                                        : query.has('virtualList')
+                                          ? renderVirtualList()
+                                          : query.has('ssrRegistration')
+                                            ? renderSsrRegistration()
+                                            : query.has('radioGroupSsr')
+                                              ? await renderRadioGroupSsr()
                                           : query.has('selectSsr')
                                             ? await renderSelectSsr(
                                                 query.get('selectSsr'),

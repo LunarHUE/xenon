@@ -283,6 +283,12 @@ Cross-cutting, and binding on everything built after this point.
   browser does not treat the inputs as a group and native arrow selection
   stops working. The cost is that an unnamed native group does contribute an
   entry on submit.
+- Items register while rendering on the server, so disabled items are disabled
+  in the markup. Native radios get no server `tabindex`, since the browser
+  already gives a named group one tab stop. Buttons and generic elements get
+  the engine's roving stop, resolved after every sibling has registered. A
+  custom component receives a real value from the items before it, so one
+  earlier item can stay tabbable until hydration.
 - Arrow navigation starts from the radio that received the key, not from the
   selected value. The two come apart under readonly and under a fixed
   controlled value.

@@ -2,12 +2,13 @@ import type { RadioGroupOptions as CoreRadioGroupOptions } from '@xenon-ui/core'
 import { radioGroup } from '@xenon-ui/core'
 import type { AnyPart, CompositeDirection } from '@xenon-ui/core'
 import type { RadioValue } from '@xenon-ui/core'
-import { dynamic } from '@solidjs/web'
+import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import { createMemo, createSignal, createUniqueId, omit, onSettled, untrack } from 'solid-js'
 
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
+import { serverAssociations } from '../field/server-associations'
 import { RadioGroupContext } from './context'
 import type { RadioGroupContextValue, RadioGroupEntry } from './context'
 import { RadioGroupItem } from './item'
@@ -60,7 +61,8 @@ function byDomOrder(a: RadioGroupEntry, b: RadioGroupEntry): number {
  * Provides selection and item registration around a radiogroup host.
  *
  * @remarks
- * Item registration is sorted by DOM order when added; later DOM moves are not
+ * Items register while rendering on the server and on settlement in the client.
+ * Client registration is sorted by DOM order when added; later DOM moves are not
  * observed. Custom-host navigation schedules focus on settlement; selection
  * callbacks run synchronously. Native input keys remain browser-owned.
  *
@@ -95,7 +97,9 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
   )
 
   // Keyed children unregister while Solid disposes an owned computation.
-  const [entries, setEntries] = createSignal<RadioGroupEntry[]>([], { ownedWrite: true })
+  const [entrySignal, setEntries] = createSignal<RadioGroupEntry[]>([], { ownedWrite: true })
+  let registered: RadioGroupEntry[] = []
+  const entries = () => (isServer ? registered : entrySignal())
   const [ambient, setAmbient] = createSignal<CompositeDirection>('ltr')
   const [internal, setInternal] = createSignal<RadioValue | undefined>(
     untrack(() => own.defaultValue)
@@ -112,7 +116,7 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
     own.onValueChange?.(next)
   }
 
-  const result = createMemo(() =>
+  const compute = () =>
     radioGroup({
       items: entries().map((entry) => entry.value()),
       value: current(),
@@ -132,7 +136,11 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
         onSettled(() => entryFor(value)?.el?.focus())
       },
     })
-  )
+  const memo = createMemo(compute)
+  // Server memos do not update as items register.
+  const result = isServer ? compute : memo
+  const associations = isServer ? serverAssociations() : undefined
+  let finished = false
 
   /** Repair browser-mutated checked properties after controlled or canceled changes. */
   const resync = () => {
@@ -144,19 +152,26 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
     })
   }
 
-  let registered: RadioGroupEntry[] = []
   const register = (entry: RadioGroupEntry) => {
     registered = [...registered, entry].sort(byDomOrder)
-    setEntries(registered)
+    if (!isServer) setEntries(registered)
     return () => {
       registered = registered.filter((other) => other !== entry)
-      setEntries(registered)
+      if (!isServer) setEntries(registered)
     }
   }
 
   const context: RadioGroupContextValue = {
     register,
     part: (value, request) => result().parts.item(value, request) as AnyPart,
+    tabindex: (value, host, element) => {
+      const read = () => result().parts.item(value, { host }).attrs.tabindex
+      if (!associations) return read()
+      if (host === 'input') return undefined
+      // An item that streams later never passes through this root, so it reads its value now.
+      if (!element || finished) return read()
+      return associations.attribute('tabindex', () => String(read()))
+    },
     selected: () => result().state.value,
     fallback: () => own.defaultValue ?? own.value,
     name: () => own.name,
@@ -200,11 +215,14 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
   })
 
   const Host = dynamic(() => (own.as ?? 'div') as ValidComponent)
-  return (
+  const element = (
     <Host ref={ref} {...spread(result().parts.root, { ...rest })}>
       {content()}
     </Host>
   )
+  const output = associations ? associations.finish(element) : element
+  finished = true
+  return output
 }
 
 /** Radio group root with a required-context Item component. See {@link RadioGroupProps}. */

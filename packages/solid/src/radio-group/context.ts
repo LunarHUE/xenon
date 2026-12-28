@@ -2,6 +2,9 @@ import type { AnyPart } from '@xenon-ui/core'
 import type { RadioItemHost, RadioValue } from '@xenon-ui/core'
 import { createContext, useContext } from 'solid-js'
 
+/** Author-compatible tabindex; undefined leaves the attribute out. */
+type TabIndex = AnyPart['attrs']['tabindex'] | string
+
 /** Mounted item registration used for navigation and native checked-state repair. */
 export interface RadioGroupEntry {
   /** Visible focus target; null until its ref runs. */
@@ -28,6 +31,13 @@ export interface RadioGroupContextValue {
   register: (entry: RadioGroupEntry) => () => void
   /** Builds current attributes and handlers for the requested item and host. */
   part: (value: RadioValue, request: RadioItemRequest) => AnyPart
+  /**
+   * Current tab stop for an item. During SSR native radios get none, because the browser
+   * already gives a named group one stop, and element hosts get a marker that the root
+   * resolves once every item has registered. Component hosts and items that stream after
+   * the root always get a real value.
+   */
+  tabindex: (value: RadioValue, host: RadioItemHost, element: boolean) => TabIndex
   /** Current resolved selection; undefined means no selected value. */
   selected: () => RadioValue | undefined
   /** Current defaultValue, falling back to controlled value, for native defaultChecked. */
