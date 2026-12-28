@@ -104,6 +104,70 @@ test('popover.roles.5: absent title and description associations follow late reg
   expect(content).not.toHaveAttribute('aria-describedby')
 })
 
+test('dialog.roles.16: explicit undefined part IDs do not fall back to root associations', async () => {
+  const [titleId, setTitleId] = createSignal<string | undefined>('dialog-title')
+  const [descriptionId, setDescriptionId] = createSignal<string | undefined>('dialog-description')
+  const view = mount(() => (
+    <Dialog defaultOpen titleId="root-dialog-title" descriptionId="root-dialog-description">
+      <Dialog.Content>
+        <Dialog.Title id={titleId()}>Editor</Dialog.Title>
+        <Dialog.Description id={descriptionId()}>Editing help</Dialog.Description>
+      </Dialog.Content>
+    </Dialog>
+  ))
+  await settle()
+  const content = view.getByRole('dialog')
+  expect(content).toHaveAttribute('aria-labelledby', 'dialog-title')
+  expect(content).toHaveAttribute('aria-describedby', 'dialog-description')
+
+  setTitleId(undefined)
+  setDescriptionId(undefined)
+  await settle()
+  expect(content).not.toHaveAttribute('aria-labelledby')
+  expect(content).not.toHaveAttribute('aria-describedby')
+  expect(document.getElementById('root-dialog-title')).toBeNull()
+  expect(document.getElementById('root-dialog-description')).toBeNull()
+
+  setTitleId('updated-dialog-title')
+  setDescriptionId('updated-dialog-description')
+  await settle()
+  expect(content).toHaveAttribute('aria-labelledby', 'updated-dialog-title')
+  expect(content).toHaveAttribute('aria-describedby', 'updated-dialog-description')
+})
+
+test('popover.roles.5: explicit undefined part IDs do not fall back to root associations', async () => {
+  const [titleId, setTitleId] = createSignal<string | undefined>('popover-title')
+  const [descriptionId, setDescriptionId] = createSignal<string | undefined>('popover-description')
+  const view = mount(() => (
+    <Popover defaultOpen titleId="root-popover-title" descriptionId="root-popover-description">
+      <Popover.Positioner>
+        <Popover.Content>
+          <Popover.Title id={titleId()}>Details</Popover.Title>
+          <Popover.Description id={descriptionId()}>More context</Popover.Description>
+        </Popover.Content>
+      </Popover.Positioner>
+    </Popover>
+  ))
+  await settle()
+  const content = view.container.querySelector('[role="dialog"]')!
+  expect(content).toHaveAttribute('aria-labelledby', 'popover-title')
+  expect(content).toHaveAttribute('aria-describedby', 'popover-description')
+
+  setTitleId(undefined)
+  setDescriptionId(undefined)
+  await settle()
+  expect(content).not.toHaveAttribute('aria-labelledby')
+  expect(content).not.toHaveAttribute('aria-describedby')
+  expect(document.getElementById('root-popover-title')).toBeNull()
+  expect(document.getElementById('root-popover-description')).toBeNull()
+
+  setTitleId('updated-popover-title')
+  setDescriptionId('updated-popover-description')
+  await settle()
+  expect(content).toHaveAttribute('aria-labelledby', 'updated-popover-title')
+  expect(content).toHaveAttribute('aria-describedby', 'updated-popover-description')
+})
+
 test('popover.roles.6: only the active trigger controls the retained popup through switches in both directions', async () => {
   const view = mount(() => (
     <Popover>
