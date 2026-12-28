@@ -2,7 +2,11 @@ import solid from '@solidjs/vite-plugin'
 import { createServer, type ViteDevServer } from 'vite'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 let server: ViteDevServer
-let fixture: { renderNotifications(limit: number): string }
+let fixture: {
+  renderNotifications(limit: number): string
+  renderGeneratedIds(): string
+  generateIdsOutsideRender(): string[]
+}
 beforeAll(async () => {
   server = await createServer({
     configFile: false,
@@ -36,4 +40,21 @@ test('SSR applies provider limits before rendering and resolves custom text IDs'
     expect(document.querySelector('[role=status]')?.textContent).toBe('')
     expect(document.querySelector('[role=alert]')?.textContent).toBe('')
   }
+})
+
+test('SSR gives a manager created in a component the same generated IDs on every render', () => {
+  const [first, second] = [0, 1].map(() => {
+    const document = new DOMParser().parseFromString(fixture.renderGeneratedIds(), 'text/html')
+    return [...document.querySelectorAll('[role=group]')].map((record) => {
+      expect(record.getAttribute('aria-labelledby')).toBe(`${record.id}-title`)
+      expect(document.getElementById(`${record.id}-title`)).not.toBeNull()
+      return record.id
+    })
+  })
+  expect(new Set(first).size).toBe(4)
+  expect(second).toEqual(first)
+})
+test('SSR still generates distinct IDs for managers created outside a render', () => {
+  const ids = fixture.generateIdsOutsideRender()
+  expect(new Set(ids).size).toBe(2)
 })
