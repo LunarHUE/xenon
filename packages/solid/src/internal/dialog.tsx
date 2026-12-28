@@ -26,6 +26,7 @@ import { OverlayPortal, OverlayPortalMountContext } from './overlay-portal'
 import type { OverlayPortalProps } from './overlay-portal'
 import { attachOverlayHandle, createOverlayHandle, getOverlayHandleContext } from './overlay-handle'
 import type { OverlayHandle } from './overlay-handle'
+import { renderChildren } from './render-children'
 
 /** A handle connecting one mounted dialog-family root to detached triggers and commands. */
 export type DialogHandle<Payload = unknown> = OverlayHandle<Payload, Context>
@@ -411,12 +412,7 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
   }
   const inner = createMemo(() => (
     <DialogContext value={context}>
-      <ViewportContext value={null}>
-        {(() => {
-          const children = props.children
-          return typeof children === 'function' ? children(state) : children
-        })()}
-      </ViewportContext>
+      <ViewportContext value={null}>{renderChildren(props.children, state)}</ViewportContext>
     </DialogContext>
   ))
   const Host = dynamic(() => own.as ?? 'div')

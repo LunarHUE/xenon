@@ -17,6 +17,7 @@ import { MenuContext } from './context'
 import type { MenuContextValue, MenuEntry, MenuTriggerEntry } from './context'
 import { attachOverlayHandle, createOverlayHandle } from '../internal/overlay-handle'
 import type { OverlayHandle } from '../internal/overlay-handle'
+import { renderChildren } from '../internal/render-children'
 import type { LayerHandle } from '@xenon-ui/dom'
 import type { PositioningAnchor } from '../positioning'
 
@@ -397,11 +398,9 @@ function createMenu<Payload>(props: MenuProps<Payload>, parent?: MenuContextValu
       return payload() as Payload | undefined
     },
   }
-  const renderChildren = () => {
-    const children = props.children
-    return typeof children === 'function' ? children(state) : children
-  }
-  const inner = createMemo(() => <MenuContext value={context}>{renderChildren()}</MenuContext>)
+  const inner = createMemo(() => (
+    <MenuContext value={context}>{renderChildren(props.children, state)}</MenuContext>
+  ))
   const element = <>{inner()}</>
   return associations ? associations.finish(element) : element
 }
