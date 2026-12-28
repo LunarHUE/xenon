@@ -15,6 +15,7 @@ import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
 import { SsrRegistrationFixture } from './ssr-registration'
 import { RadioGroupSsr } from './radio-group-ssr'
+import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -110,6 +111,12 @@ export function renderRoutedDialog() {
 /** Buffer a stream whose suspended parts arrive after the shell that references them. */
 export async function renderSuspendedParts() {
   return generateHydrationScript() + (await renderToStream(() => <SuspendedParts />))
+}
+
+/** Render one Select shape through the string or stream renderer. */
+export async function renderSelectSsr(variant: SelectSsrVariant, stream: boolean) {
+  const view = () => <SelectSsrFixture variant={variant} />
+  return generateHydrationScript() + (stream ? await renderToStream(view) : renderToString(view))
 }
 
 /** Render the initial virtual window before the viewport can be measured. */

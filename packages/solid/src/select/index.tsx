@@ -297,8 +297,9 @@ export function SelectTrigger<T extends ValidComponent = 'button'>(
   )
   onCleanup(context.registerId('trigger', () => (typeof own.id === 'string' ? own.id : undefined)))
   const register = () => context.field?.registerControl(context.triggerId)
+  // onSettled never runs on the server, but skipping the call there shifts hydration keys.
   if (isServer) register()
-  else onSettled(register)
+  onSettled(register)
   const part = () => ({
     ...context.engine().parts.trigger,
     attrs: {
