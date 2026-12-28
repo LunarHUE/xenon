@@ -232,8 +232,12 @@ Cross-cutting, and binding on everything built after this point.
   introduced after an asynchronous boundary has already streamed, still require
   explicit author IDs. This finalization applies to synchronously rendered
   native hosts; it is not a general deferred-attribute API for Solid.
-- NumberField and Menu repair references to a part that suspends while the shell
-  streams. The server can only write the fallback ID there, and Solid skips
+- ScrollArea serializes the generated viewport ID instead of a marker, then
+  replaces it with the author ID. A Scrollbar can sit in a boundary that streams
+  separately, which finalization never reaches, and the generated ID is still
+  right there for a Viewport without an author ID.
+- NumberField, Menu and ScrollArea repair references to a part that suspends while
+  the shell streams. The server can only write the fallback ID there, and Solid skips
   attribute writes while it hydrates, so a client value that is right on the
   first read never reaches the DOM. `createHydratedReference` reads undefined
   until hydration settles, so the live ID arrives as a change and is written.

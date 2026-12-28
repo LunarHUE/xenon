@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web'
 import { createMemo } from 'solid-js'
 import { Menu } from '../menu'
 import { NumberField } from '../number-field'
+import { ScrollArea } from '../scroll-area'
 
 export { generateHydrationScript, hydrate, renderToStream } from '@solidjs/web'
 
@@ -58,6 +59,12 @@ export function SuspendedParts(props: { ready: Promise<string> }) {
           </Menu.Content>
         </Menu.Positioner>
       </Menu>
+      <ScrollArea>
+        <Suspended ready={props.ready}>
+          <ScrollArea.Viewport id="messages" />
+        </Suspended>
+        <ScrollArea.Scrollbar data-ref="scrollbar" />
+      </ScrollArea>
     </main>
   )
 }

@@ -43,6 +43,7 @@ export function serverAssociations() {
   // prevents authored markup and independently rendered fields from matching them.
   const namespace = `xenon-field-${crypto.randomUUID()}`
   const attributes = new Map<string, () => string>()
+  const generatedIds = new Map<string, () => string>()
   const markers = new RegExp(` [a-z-]+="${namespace}-\\d+"`, 'g')
 
   /**
@@ -57,17 +58,31 @@ export function serverAssociations() {
   }
 
   /**
+   * Replaces a unique generated ID, serialized in an ID reference before its target
+   * registered, with the target's final ID. Finalization never reaches a boundary that
+   * streams separately, so there the reference keeps the generated ID, not a marker.
+   */
+  const replaceGeneratedId = (name: Association, id: string, read: () => string): void => {
+    generatedIds.set(ssrAttribute(name, escape(id, true)), () =>
+      ssrAttribute(name, escape(read(), true))
+    )
+  }
+
+  /**
    * Resolves SSR output and replaces exact marker attributes in its template segments
-   * with their current values, in one scan however many are registered. Wraps pending holes
+   * with their current values, in one scan however many are registered. References that
+   * hold a generated ID are replaced after that. Wraps pending holes
    * recursively and copies their enumerable annotations; mutates the resolved node.
    */
   const finish = (element: unknown): JSX.Element => {
     // Use Solid's resolver rather than rendering children again or parsing HTML.
     // Preserve its template segments and pending holes so streaming still owns them.
     const node = resolveSSRNode(element) as ServerNode
-    node.t = node.t.map((segment) =>
-      segment.replace(markers, (marker) => attributes.get(marker)?.() ?? marker)
-    )
+    node.t = node.t.map((segment) => {
+      segment = segment.replace(markers, (marker) => attributes.get(marker)?.() ?? marker)
+      for (const [reference, read] of generatedIds) segment = segment.replaceAll(reference, read)
+      return segment
+    })
     // Retain enumerable annotations carried by Solid's pending functions.
     node.h = node.h.map((hole) => Object.assign(() => finish(hole()), hole))
     return node as unknown as JSX.Element
@@ -76,6 +91,8 @@ export function serverAssociations() {
   return {
     /** Register a deferred attribute reader and return its temporary serialization value. */
     attribute,
+    /** Point references that hold a generated ID at the final ID of their target. */
+    replaceGeneratedId,
     /** Finalize an SSR node and arrange finalization of its later streaming holes. */
     finish,
   }
