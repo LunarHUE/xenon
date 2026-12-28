@@ -9,14 +9,26 @@ type Part = (props: Record<string, unknown>) => JSX.Element
 type Parts = Part &
   Record<'Trigger' | 'Positioner' | 'Content' | 'Item', Part> & { createHandle(): unknown }
 
-/** An initially open overlay whose only trigger sits before or after its root. */
-export function DetachedTriggerFixture(props: { family: DetachedTriggerFamily; before: boolean }) {
+/**
+ * An overlay whose only trigger sits before or after its root. It starts open, or
+ * closed with a trigger that has its own `aria-describedby`.
+ */
+export function DetachedTriggerFixture(props: {
+  family: DetachedTriggerFamily
+  before: boolean
+  closed: boolean
+}) {
   // eslint-disable-next-line solid/reactivity -- The page fixes its family for its lifetime.
   const name = props.family
   const Family = families[name] as unknown as Parts
   const handle = Family.createHandle()
   const Trigger = () => (
-    <Family.Trigger id="trigger" handle={handle}>
+    <Family.Trigger
+      id="trigger"
+      handle={handle}
+      aria-describedby={props.closed ? 'help' : undefined}
+      {...(name === 'HoverCard' ? { href: '#content' } : {})}
+    >
       Details
     </Family.Trigger>
   )
@@ -30,7 +42,7 @@ export function DetachedTriggerFixture(props: { family: DetachedTriggerFamily; b
     <main style={{ padding: '120px' }}>
       <p id="help">Help</p>
       {props.before ? <Trigger /> : null}
-      <Family handle={handle} defaultOpen>
+      <Family handle={handle} defaultOpen={!props.closed}>
         {floating ? (
           <Family.Positioner>
             <Content />
