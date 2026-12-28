@@ -21,6 +21,7 @@ import {
 import type { Accessor } from 'solid-js'
 import type { ComponentProps, JSX } from '@solidjs/web'
 import { createContext, createMemo, createSignal, omit, onCleanup, useContext } from 'solid-js'
+import { createHydratedReference } from '../field/hydrated-reference'
 import { setRef } from '../internal/host'
 
 /** The document's registry, its listeners, and a version that changes with anything list() reads. */
@@ -184,13 +185,15 @@ export function createShortcut(
     preventDefault: options.preventDefault,
   }
   if (current) onCleanup(current.register(registration))
+  // The server knows neither the platform nor the layout, so hydrate with its defaults.
+  const registry = createHydratedReference(() => current?.registry)
   const platform = () => {
     current?.version()
-    return current?.registry.platform ?? 'other'
+    return registry()?.platform ?? 'other'
   }
   const layout = () => {
     current?.version()
-    return current?.registry.layout
+    return registry()?.layout
   }
   const keys = createMemo(() => formatKeys(binding, platform(), layout()))
   const label = createMemo(() => formatLabel(binding, platform(), layout()))

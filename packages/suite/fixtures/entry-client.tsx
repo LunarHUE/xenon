@@ -25,6 +25,7 @@ import { ListboxSsrFixture } from './listbox-ssr'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
+import { ShortcutHints } from './shortcut-hints'
 import { RadioGroupSsr } from './radio-group-ssr'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
@@ -46,6 +47,8 @@ hydrate(
   () =>
     query.has('tabsPanel') ? (
       <TabsPanelFixture />
+    ) : query.has('shortcutHints') ? (
+      <ShortcutHints />
     ) : query.has('comboboxChildren') ? (
       <ComboboxChildrenFixture />
     ) : query.has('suspendedParts') ? (
