@@ -39,6 +39,7 @@ const server = createServer((request, response) => {
         renderPopups,
         renderFloating,
         renderToast,
+        renderToastChildren,
         renderCalendar,
         renderUtilityCoverage,
         renderGroupSsr,
@@ -47,9 +48,10 @@ const server = createServer((request, response) => {
         renderRoutedDialog,
         renderComboboxChildren,
         renderSuspendedParts,
+        renderSsrRegistration,
         renderTabsPanel,
       } = await vite.ssrLoadModule('/fixtures/entry-server.tsx')
-      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, stream, then the default fixture. */
+      /** Presence-based flags; priority is utilityCoverage, calendar, toast, floating, popups, positioning, dialogs, routedDialog, toastChildren, tabsPanel, stream, then the default fixture. */
       const query = new URL(request.url ?? '/', 'http://localhost').searchParams
       /**
        * Buffer the full rendered string before sending a response, including renderStream.
@@ -57,39 +59,43 @@ const server = createServer((request, response) => {
        * Menu affects only popups; async affects only the server's stream branch.
        */
       const body = (
-        query.has('tabsPanel')
-          ? await renderTabsPanel(query.has('stream'))
-          : query.has('comboboxChildren')
-            ? await renderComboboxChildren(query.has('stream'))
-            : query.has('suspendedParts')
-              ? await renderSuspendedParts()
-              : query.has('fieldLabelToggle')
-                ? renderFieldLabelToggle()
-                : query.has('groupSsr')
-                  ? renderGroupSsr()
-                  : query.has('utilityCoverage')
-                    ? renderUtilityCoverage(
-                        query.get('avatarPolicy') === 'origin' ? 'origin' : 'no-referrer'
-                      )
-                    : query.has('calendar')
-                      ? renderCalendar()
-                      : query.has('toast')
-                        ? renderToast()
-                        : query.has('floating')
-                          ? renderFloating()
-                          : query.has('popups')
-                            ? renderPopups(query.has('menu'))
-                            : query.has('positioning')
-                              ? renderPositioning()
-                              : query.has('dialogs')
-                                ? renderDialogs()
-                                : query.has('routedDialog')
-                                  ? renderRoutedDialog()
-                                  : query.has('stream')
-                                    ? await renderStream(query.has('async'))
-                                    : query.has('virtualList')
-                                      ? renderVirtualList()
-                                      : render()
+        query.has('comboboxChildren')
+          ? await renderComboboxChildren(query.has('stream'))
+          : query.has('suspendedParts')
+            ? await renderSuspendedParts()
+            : query.has('fieldLabelToggle')
+              ? renderFieldLabelToggle()
+              : query.has('groupSsr')
+                ? renderGroupSsr()
+                : query.has('utilityCoverage')
+                  ? renderUtilityCoverage(
+                      query.get('avatarPolicy') === 'origin' ? 'origin' : 'no-referrer'
+                    )
+                  : query.has('calendar')
+                    ? renderCalendar()
+                    : query.has('toast')
+                      ? renderToast()
+                      : query.has('floating')
+                        ? renderFloating()
+                        : query.has('popups')
+                          ? renderPopups(query.has('menu'))
+                          : query.has('positioning')
+                            ? renderPositioning()
+                            : query.has('dialogs')
+                              ? renderDialogs()
+                              : query.has('routedDialog')
+                                ? renderRoutedDialog()
+                                : query.has('toastChildren')
+                                  ? await renderToastChildren(query.has('stream'))
+                                  : query.has('tabsPanel')
+                                    ? await renderTabsPanel(query.has('stream'))
+                                    : query.has('stream')
+                                      ? await renderStream(query.has('async'))
+                                      : query.has('virtualList')
+                                        ? renderVirtualList()
+                                        : query.has('ssrRegistration')
+                                          ? renderSsrRegistration()
+                                          : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,

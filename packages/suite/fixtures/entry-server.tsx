@@ -4,7 +4,7 @@ import { Dialogs } from './dialogs'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
-import { ToastFixture } from './toast'
+import { ToastChildrenFixture, ToastFixture } from './toast'
 import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
@@ -14,6 +14,7 @@ import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
+import { SsrRegistrationFixture } from './ssr-registration'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -69,6 +70,17 @@ export function renderToast() {
   return generateHydrationScript() + renderToString(() => <ToastFixture />)
 }
 
+/**
+ * Render notifications whose Title and Description have JSX children.
+ * @param stream - Buffer renderToStream output instead of using renderToString.
+ */
+export async function renderToastChildren(stream = false) {
+  const html = stream
+    ? await renderToStream(() => <ToastChildrenFixture />)
+    : renderToString(() => <ToastChildrenFixture />)
+  return generateHydrationScript() + html
+}
+
 /** Render date-only calendars from a shared civil-day snapshot for hydration. */
 export function renderCalendar() {
   return generateHydrationScript() + renderToString(() => <CalendarFixture />)
@@ -119,4 +131,9 @@ export async function renderTabsPanel(stream = false) {
     ? await renderToStream(() => <TabsPanelFixture />)
     : renderToString(() => <TabsPanelFixture />)
   return generateHydrationScript() + html
+}
+
+/** Render parts that register with their root during setup, with matching hydration markers. */
+export function renderSsrRegistration() {
+  return generateHydrationScript() + renderToString(() => <SsrRegistrationFixture />)
 }

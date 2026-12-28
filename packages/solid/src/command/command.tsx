@@ -1,7 +1,7 @@
 import { command, getCommandGroupHeadingId, getCommandItemId } from '@xenon-ui/core/command'
 import type { CommandItem, CommandOptions } from '@xenon-ui/core/command'
 import type { PartProps } from '@xenon-ui/core'
-import { dynamic } from '@solidjs/web'
+import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import {
   createContext,
@@ -220,11 +220,19 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
     untrack(() => own.defaultPages ?? [])
   )
   const [entries, setEntries] = createSignal<Entry[]>([], { ownedWrite: true })
-  const [loadingCount, setLoadingCount] = createSignal(0, { ownedWrite: true })
+  const [clientLoading, setClientLoading] = createSignal(0, { ownedWrite: true })
   const [root, setRoot] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true })
-  const [virtual, setVirtual] = createSignal<VirtualBinding | undefined>(undefined, {
+  const [clientVirtual, setClientVirtual] = createSignal<VirtualBinding | undefined>(undefined, {
     ownedWrite: true,
   })
+  // Parts rendered later read these on the server, where signals must not be written.
+  let serverLoading = 0
+  let serverVirtual: VirtualBinding | undefined
+  const virtual = () => (isServer ? serverVirtual : clientVirtual())
+  const changeLoading = (change: 1 | -1) => {
+    if (isServer) serverLoading += change
+    else setClientLoading((count) => count + change)
+  }
   let registered: Entry[] = []
   const query = () => own.query ?? internalQuery()
   const pages = () => own.pages ?? internalPages()
@@ -343,12 +351,15 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
     root,
     setInput: (el) => bridge?.setInput(el),
     releaseInput: (el) => bridge?.releaseInput(el),
-    loading: () => loadingCount() > 0,
+    loading: () => (isServer ? serverLoading : clientLoading()) > 0,
     virtual,
-    setVirtual: (binding) => setVirtual(() => binding),
+    setVirtual(binding) {
+      if (isServer) serverVirtual = binding
+      else setClientVirtual(() => binding)
+    },
     addLoading() {
-      setLoadingCount((count) => count + 1)
-      return () => setLoadingCount((count) => count - 1)
+      changeLoading(1)
+      return () => changeLoading(-1)
     },
     register(entry) {
       registered = [...registered, entry].sort(order)

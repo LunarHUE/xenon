@@ -13,7 +13,7 @@ import { Dialogs } from './dialogs'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
-import { ToastFixture } from './toast'
+import { ToastChildrenFixture, ToastFixture } from './toast'
 import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
@@ -23,6 +23,7 @@ import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
+import { SsrRegistrationFixture } from './ssr-registration'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -45,6 +46,10 @@ hydrate(
       <ComboboxChildrenFixture />
     ) : query.has('suspendedParts') ? (
       <SuspendedParts />
+    ) : query.has('ssrRegistration') ? (
+      <SsrRegistrationFixture />
+    ) : query.has('toastChildren') ? (
+      <ToastChildrenFixture />
     ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (

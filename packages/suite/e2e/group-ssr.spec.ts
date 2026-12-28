@@ -1,4 +1,5 @@
 import { expect, test } from 'playwright/test'
+import type { Page } from 'playwright/test'
 
 const url = 'http://127.0.0.1:4174/?groupSsr'
 
@@ -101,4 +102,60 @@ test('checkbox-group.ssr.4 preserves each item label target before and after hyd
       true
     )
   }
+})
+
+/** Checks item roles and disabled state, which hydration must not change. */
+async function expectToggleItems(page: Page) {
+  for (const [group, disabledItem, enabledItems] of [
+    ['Native toggles', 'Center', ['Left', 'Right']],
+    ['Generic toggles', 'Middle', ['Top', 'Bottom']],
+  ] as const) {
+    const items = page.getByRole('group', { name: group }).getByRole('button')
+    await expect(items).toHaveCount(3)
+    const disabled = items.filter({ hasText: disabledItem })
+    await expect(disabled).toHaveAttribute('aria-disabled', 'true')
+    await expect(disabled).toHaveAttribute('data-disabled', '')
+    for (const name of enabledItems) await expect(items.filter({ hasText: name })).toBeEnabled()
+  }
+  await expect(page.locator('#app div[role="button"][type]')).toHaveCount(0)
+}
+
+test('composite.ssr.1 toggle items are reachable by Tab before JavaScript', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false })
+  try {
+    const page = await context.newPage()
+    await page.goto(url)
+    await expectToggleItems(page)
+    await page.getByRole('button', { name: 'Before toggles' }).focus()
+    for (const name of ['Left', 'Center', 'Right', 'Top', 'Middle', 'Bottom', 'After toggles']) {
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('button', { name, exact: true })).toBeFocused()
+    }
+  } finally {
+    await context.close()
+  }
+})
+
+test('composite.ssr.2 hydrated toggle groups each contribute one tab stop', async ({ page }) => {
+  const messages: string[] = []
+  page.on('pageerror', (error) => messages.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'warning' || message.type() === 'error') messages.push(message.text())
+  })
+  await page.goto(url)
+  await expect(page.locator('#app')).toHaveAttribute('data-hydrated', 'true')
+  await expect(page.locator('#app')).toHaveAttribute('data-preserved', 'true')
+  await expectToggleItems(page)
+  await page.getByRole('button', { name: 'Before toggles' }).focus()
+  for (const name of ['Left', 'Top', 'After toggles']) {
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name, exact: true })).toBeFocused()
+  }
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('End')
+  const bottom = page.getByRole('button', { name: 'Bottom', exact: true })
+  await expect(bottom).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(bottom).toHaveAttribute('aria-pressed', 'true')
+  expect(messages).toEqual([])
 })

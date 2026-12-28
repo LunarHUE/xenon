@@ -1,3 +1,4 @@
+import { isServer } from '@solidjs/web'
 import { createSignal, untrack } from 'solid-js'
 
 /** A command forwarded to the currently mounted overlay root. */
@@ -81,7 +82,7 @@ export function createOverlayHandle<Payload = unknown, Context = unknown>(): Ove
     // Solid batches signal writes. Attachment ownership and command dispatch
     // must change immediately, including two roots mounting in the same batch.
     current = value
-    setRevision((value) => value + 1)
+    if (!isServer) setRevision((value) => value + 1)
   }
   const dispatch = (command: OverlayHandleCommand<Payload>) =>
     untrack(() => read()?.dispatch(command))
