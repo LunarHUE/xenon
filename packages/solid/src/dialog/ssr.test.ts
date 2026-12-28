@@ -10,6 +10,11 @@ let fixture: {
   renderInlineStream(family: Family): Promise<string>
   renderGenerated(): string
   renderAuthored(): string
+  renderTriggered(family: Family, viewport: boolean): string
+  renderTriggeredStream(family: Family, viewport: boolean): Promise<string>
+  renderHandleTriggers(): string
+  renderCustomTrigger(): string
+  renderContentId(): string
 }
 const diagnostics: unknown[][] = []
 
@@ -86,5 +91,45 @@ test('SSR gives Content ARIA attributes precedence on the inline Viewport host',
   expect(host.getAttribute('aria-label')).toBe('Content name')
   expect(host.hasAttribute('aria-labelledby')).toBe(false)
   expect(host.getAttribute('aria-describedby')).toBe('content-help')
+  expect(diagnostics).toEqual([])
+})
+
+for (const family of ['dialog', 'alert', 'drawer'] as const) {
+  for (const viewport of [false, true]) {
+    for (const mode of ['string', 'stream'] as const) {
+      const anatomy = viewport ? 'Viewport' : 'inline Content'
+      test(`SSR points an open ${family} trigger at a custom ${anatomy} ID (${mode})`, async () => {
+        const html =
+          mode === 'string'
+            ? fixture.renderTriggered(family, viewport)
+            : await fixture.renderTriggeredStream(family, viewport)
+        const document = parse(html)
+        expect(document.querySelector('dialog')!.id).toBe('custom')
+        expect(document.getElementById('trigger')!.getAttribute('aria-controls')).toBe('custom')
+        expect(diagnostics).toEqual([])
+      })
+    }
+  }
+}
+
+test('SSR resolves handle triggers before, inside and after their root', () => {
+  const document = parse(fixture.renderHandleTriggers())
+  const controls = (id: string) => document.getElementById(id)!.getAttribute('aria-controls')
+  expect(controls('before')).toBe('custom')
+  expect(controls('inside')).toBe('custom')
+  expect(controls('after')).toBe('custom')
+  expect(diagnostics).toEqual([])
+})
+
+test('SSR points a custom trigger host at a custom Content ID', () => {
+  const trigger = parse(fixture.renderCustomTrigger()).getElementById('trigger')!
+  expect(trigger.getAttribute('aria-controls')).toBe('custom')
+  expect(diagnostics).toEqual([])
+})
+
+test('SSR prefers the Content ID over the root contentId in the trigger reference', () => {
+  const document = parse(fixture.renderContentId())
+  expect(document.querySelector('dialog')!.id).toBe('custom')
+  expect(document.getElementById('trigger')!.getAttribute('aria-controls')).toBe('custom')
   expect(diagnostics).toEqual([])
 })
