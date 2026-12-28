@@ -22,10 +22,18 @@ export interface TabsContextValue {
   probePanel: (value: string, focusable: boolean) => void
   /** Current tablist semantics and focus-leave handler, which clears the separate navigation target. */
   listPart: () => AnyPart
-  /** Current tab associations, selected/disabled hooks, and navigation/selection handlers. */
-  tabPart: (value: string) => AnyPart
-  /** Current panel associations and hidden state; selected panels get tabindex=0 unless their probe is true. */
-  panelPart: (value: string) => AnyPart
+  /**
+   * Current tab associations, selected/disabled hooks, and navigation/selection handlers.
+   * During SSR an element host gets markers for its selection attributes, which the root
+   * resolves once every tab has registered. Component hosts, whose props an author may
+   * read, and parts that stream after the root get real values.
+   */
+  tabPart: (value: string, element: boolean) => AnyPart
+  /**
+   * Current panel associations and hidden state; selected panels get tabindex=0 unless
+   * their probe is true. SSR defers selection attributes as tabPart does.
+   */
+  panelPart: (value: string, element: boolean) => AnyPart
   /** Resolved arrow-navigation axis, defaulting to horizontal. */
   orientation: () => TabsOrientation
   /** Root disabled flag, OR-combined with each tab's local disabled state. */

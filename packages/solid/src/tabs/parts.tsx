@@ -1,3 +1,4 @@
+import type { AnyPart } from '@xenon-ui/core'
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
 import { dynamic, isServer } from '@solidjs/web'
@@ -68,6 +69,32 @@ export type TabsPanelProps<T extends ValidComponent = 'div'> = Omit<
 /** Attributes that trigger a new structural focusability probe; child-list changes are also observed. */
 const WATCHED = ['contenteditable', 'disabled', 'href', 'tabindex', 'type']
 
+/** Attributes computed from the root's selection. */
+const SELECTION = ['tabindex', 'hidden', 'aria-selected', 'data-state', 'data-selected']
+
+/**
+ * Makes settling overwrite the selection the server wrote.
+ *
+ * @remarks
+ * Solid records attributes while hydrating without writing them, so a value the client
+ * already had would leave a different server value in the DOM. Tabs register after
+ * settling and may stream later than their panels, so the two can differ. Null matches
+ * no settled value, which forces the write. Call it while creating the part.
+ */
+function createSelectionPart(read: () => AnyPart): () => AnyPart {
+  const [hydrating, setHydrating] = createSignal(isHydrating())
+  onSettled(() => {
+    setHydrating(false)
+  })
+  return () => {
+    const part = read()
+    if (!hydrating()) return part
+    const attrs: Record<string, unknown> = { ...part.attrs }
+    for (const name of SELECTION) if (name in attrs) attrs[name] = null
+    return { ...part, attrs: attrs as AnyPart['attrs'] }
+  }
+}
+
 /**
  * Renders tablist role/orientation and resets the navigation target when focus leaves.
  * Author handlers run first; spread skips core only when defaultPrevented is true.
@@ -121,8 +148,11 @@ export function TabsTab<T extends ValidComponent = 'button'>(props: TabsTabProps
     return context.register(entry)
   })
 
+  const part = createSelectionPart(() =>
+    context.tabPart(own.value, typeof (own.as ?? 'button') === 'string')
+  )
   const merged = () => {
-    const out = spread(context.tabPart(own.value), { ...rest })
+    const out = spread(part(), { ...rest })
     out['disabled'] = disabled()
     return out as unknown as ButtonProps
   }
@@ -151,7 +181,9 @@ export function TabsPanel<T extends ValidComponent = 'div'>(props: TabsPanelProp
   const context = useTabs('Tabs.Panel')
 
   const content = createMemo(() => (props as { children?: JSX.Element }).children)
-  const [hydrating, setHydrating] = createSignal(isHydrating())
+  const part = createSelectionPart(() =>
+    context.panelPart(own.value, typeof (own.as ?? 'div') === 'string')
+  )
   let el: HTMLElement | undefined
   const ref = (node: HTMLElement) => {
     el = node
@@ -159,7 +191,6 @@ export function TabsPanel<T extends ValidComponent = 'div'>(props: TabsPanelProp
   }
 
   onSettled(() => {
-    setHydrating(false)
     if (own.id !== undefined) context.claimId('panel', own.value, own.id)
     const node = el
     if (!node) return
@@ -176,15 +207,9 @@ export function TabsPanel<T extends ValidComponent = 'div'>(props: TabsPanelProp
     return () => observer.disconnect()
   })
 
-  /**
-   * Solid records attributes while hydrating without writing them. Null matches neither
-   * settled tabindex, 0 or undefined, so settling always overwrites the server's value.
-   */
-  const author = () => (hydrating() ? { tabindex: null, ...rest } : { ...rest })
-
   const Host = dynamic(() => (own.as ?? 'div') as ValidComponent)
   return (
-    <Host ref={ref} {...spread(context.panelPart(own.value), author())}>
+    <Host ref={ref} {...spread(part(), { ...rest })}>
       {content()}
     </Host>
   )

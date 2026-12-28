@@ -15,6 +15,8 @@ export type Association =
   | 'aria-disabled'
   | 'hidden'
   | 'data-active'
+  | 'data-state'
+  | 'data-selected'
   | 'data-disabled'
   | 'data-empty'
 
