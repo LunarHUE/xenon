@@ -252,6 +252,12 @@ Cross-cutting, and binding on everything built after this point.
 - `createShortcut` uses `createHydratedReference` for the platform and keyboard
   layout, which the server cannot know. Hints keep the server's defaults until
   hydration settles.
+- A trigger connected through `createHandle()` registers with its root while it
+  renders on the server and reads associations directly, because the root only
+  finalizes markers inside its own subtree. A trigger written before the root
+  defers its view until the enclosing template resolves. If that template
+  resolves first, as an earlier component with its own host does, the server
+  writes the closed state and hydration corrects it.
 
 ## Decisions taken for the toggle family
 

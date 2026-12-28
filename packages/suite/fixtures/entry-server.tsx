@@ -1,5 +1,6 @@
 import { generateHydrationScript, renderToStream, renderToString } from '@solidjs/web'
 import { RoundOne } from './round-one'
+import { DetachedTriggerFixture, type DetachedTriggerFamily } from './detached-trigger'
 import { Dialogs } from './dialogs'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
@@ -43,6 +44,16 @@ export function renderPositioning() {
  */
 export function renderDialogs() {
   return generateHydrationScript() + renderToString(() => <Dialogs />)
+}
+
+/** Render an open overlay with a detached trigger, through the string or stream renderer. */
+export async function renderDetachedTrigger(
+  family: DetachedTriggerFamily,
+  before: boolean,
+  stream: boolean
+) {
+  const view = () => <DetachedTriggerFixture family={family} before={before} />
+  return generateHydrationScript() + (stream ? await renderToStream(view) : renderToString(view))
 }
 
 /**

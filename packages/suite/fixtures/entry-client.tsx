@@ -9,6 +9,7 @@
 import { hydrate } from '@solidjs/web'
 import { flush } from 'solid-js'
 import { RoundOne } from './round-one'
+import { DetachedTriggerFixture, type DetachedTriggerFamily } from './detached-trigger'
 import { Dialogs } from './dialogs'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
@@ -95,6 +96,11 @@ hydrate(
       <PositioningFixture />
     ) : query.has('dialogs') ? (
       <Dialogs />
+    ) : query.has('detachedTrigger') ? (
+      <DetachedTriggerFixture
+        family={query.get('detachedTrigger') as DetachedTriggerFamily}
+        before={query.get('placement') === 'before'}
+      />
     ) : query.has('radioGroupSsr') ? (
       <RadioGroupSsr />
     ) : (
