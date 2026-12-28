@@ -15,6 +15,7 @@ import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
 import { SsrRegistrationFixture } from './ssr-registration'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
+import { CommandFixture } from './command'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -116,6 +117,14 @@ export async function renderSuspendedParts() {
 export async function renderSelectSsr(variant: SelectSsrVariant, stream: boolean) {
   const view = () => <SelectSsrFixture variant={variant} />
   return generateHydrationScript() + (stream ? await renderToStream(view) : renderToString(view))
+}
+
+/** Render a palette with declarative items, through the streaming renderer when asked. */
+export async function renderCommand(stream = false) {
+  const html = stream
+    ? await renderToStream(() => <CommandFixture />)
+    : renderToString(() => <CommandFixture />)
+  return generateHydrationScript() + html
 }
 
 /** Render the initial virtual window before the viewport can be measured. */

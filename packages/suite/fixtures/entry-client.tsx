@@ -24,6 +24,7 @@ import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
 import { SsrRegistrationFixture } from './ssr-registration'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
+import { CommandFixture } from './command'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -50,6 +51,8 @@ hydrate(
       <ToastChildrenFixture />
     ) : query.has('selectSsr') ? (
       <SelectSsrFixture variant={query.get('selectSsr') as SelectSsrVariant} />
+    ) : query.has('command') ? (
+      <CommandFixture />
     ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (
