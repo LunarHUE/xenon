@@ -128,3 +128,37 @@ describe.each(families)('%s', (family) => {
     }
   )
 })
+
+describe.each(['Tooltip', 'HoverCard', 'Popover'] as const)('%s', (family) => {
+  test.each([
+    ['defaultOpen', 'string'],
+    ['defaultOpen', 'stream'],
+    ['open', 'string'],
+    ['open', 'stream'],
+  ] as const)(
+    'hydration keeps the popup anchored to a trigger after its root (%s, %s)',
+    async (visibility, renderer) => {
+      const props: CaseProps = { family, placement: 'after', visibility }
+      const html =
+        renderer === 'stream'
+          ? await server.renderToStream(view(props))
+          : server.renderToString(view(props))
+      const root = document.body.appendChild(document.createElement('div'))
+      appendServerHtml(root, server.generateHydrationScript() + html)
+      const content = root.querySelector('[data-content]')
+      const onOpenChange = vi.fn()
+      const client = createClient()
+      dispose = client.hydrate(() => client.DetachedTrigger({ ...props, onOpenChange }), root)
+      client.flush()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(content).not.toBeNull()
+      expect(root.querySelector('[data-content]')).toBe(content)
+      // The positioner stays hidden until it has an anchor to measure.
+      expect(root.querySelector<HTMLElement>('[data-part="positioner"]')!.style.visibility).toBe(
+        'visible'
+      )
+      expect(onOpenChange).not.toHaveBeenCalled()
+      expect(diagnostics).toEqual([])
+    }
+  )
+})
