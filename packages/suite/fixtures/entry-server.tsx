@@ -4,7 +4,7 @@ import { Dialogs } from './dialogs'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
-import { ToastChildrenFixture, ToastFixture } from './toast'
+import { ToastChildrenFixture, ToastFixture, ToastGeneratedIdsFixture } from './toast'
 import { CalendarFixture } from './calendar'
 import { UtilityCoverage } from './utility-coverage'
 import { GroupSsrFixture } from './group-ssr'
@@ -82,6 +82,17 @@ export async function renderToastChildren(stream = false) {
   const html = stream
     ? await renderToStream(() => <ToastChildrenFixture />)
     : renderToString(() => <ToastChildrenFixture />)
+  return generateHydrationScript() + html
+}
+
+/**
+ * Render notifications that were added without author IDs.
+ * @param stream - Buffer renderToStream output instead of using renderToString.
+ */
+export async function renderToastGeneratedIds(stream = false) {
+  const html = stream
+    ? await renderToStream(() => <ToastGeneratedIdsFixture />)
+    : renderToString(() => <ToastGeneratedIdsFixture />)
   return generateHydrationScript() + html
 }
 
