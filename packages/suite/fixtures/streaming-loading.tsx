@@ -14,7 +14,7 @@ import {
 } from '@xenon-ui/solid'
 import { Command } from '@xenon-ui/solid/command'
 import type { JSX } from '@solidjs/web'
-import { createMemo, Loading, Show } from 'solid-js'
+import { createMemo, Loading, Show, untrack } from 'solid-js'
 
 type Wrapper = (props: { children: JSX.Element }) => JSX.Element
 
@@ -278,10 +278,17 @@ const scenes: Record<string, (P: Wrapper) => JSX.Element> = {
   ),
 }
 
+// Maps hold own entries only, so a name from the URL cannot reach Object.prototype.
+const scenesByName = new Map(Object.entries(scenes))
+const boundariesByName = new Map(Object.entries(boundaries))
+
 /** Renders one Xenon part behind the requested Loading boundary. */
 export function StreamingLoading(props: { scene: string; boundary: string }) {
   // The URL picks both once per page, so neither changes while mounted.
-  // eslint-disable-next-line solid/reactivity
-  const view = scenes[props.scene]!(boundaries[props.boundary]!)
-  return <main>{view}</main>
+  const { scene, boundary } = untrack(() => ({ scene: props.scene, boundary: props.boundary }))
+  const render = scenesByName.get(scene)
+  const Boundary = boundariesByName.get(boundary)
+  if (typeof render !== 'function') throw new Error(`Unknown scene "${scene}".`)
+  if (!Boundary) throw new Error(`Unknown boundary "${boundary}".`)
+  return <main>{render(Boundary)}</main>
 }
