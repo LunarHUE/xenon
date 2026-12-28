@@ -13,6 +13,7 @@ import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
+import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
@@ -137,6 +138,14 @@ export async function renderComboboxChildren(stream = false) {
   const html = stream
     ? await renderToStream(() => <ComboboxChildrenFixture />)
     : renderToString(() => <ComboboxChildrenFixture />)
+  return generateHydrationScript() + html
+}
+
+/** Render tabs whose selected panels differ in focusable content, through either renderer. */
+export async function renderTabsPanel(stream = false) {
+  const html = stream
+    ? await renderToStream(() => <TabsPanelFixture />)
+    : renderToString(() => <TabsPanelFixture />)
   return generateHydrationScript() + html
 }
 

@@ -22,6 +22,7 @@ import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
+import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
@@ -41,7 +42,9 @@ if (sliderGeometry.some(Boolean)) root.dataset.sliderGeometry = JSON.stringify(s
 const query = new URLSearchParams(location.search)
 hydrate(
   () =>
-    query.has('comboboxChildren') ? (
+    query.has('tabsPanel') ? (
+      <TabsPanelFixture />
+    ) : query.has('comboboxChildren') ? (
       <ComboboxChildrenFixture />
     ) : query.has('suspendedParts') ? (
       <SuspendedParts />
