@@ -249,9 +249,10 @@ Cross-cutting, and binding on everything built after this point.
   the tab stop until hydration. Options hold back their active attributes while
   hydrating, which clears a wrong active option from a shell streamed before an
   earlier option resolved.
-- `createShortcut` uses `createHydratedReference` for the platform and keyboard
-  layout, which the server cannot know. Hints keep the server's defaults until
-  hydration settles.
+- `createShortcut` and `useShortcuts` use `createHydratedReference` for the
+  shortcut registry, platform and keyboard layout, which the server does not
+  have. Until hydration settles, hints keep the server's defaults, `active` is
+  false and `list` is empty. Keys work as soon as their component hydrates.
 
 ## Decisions taken for the toggle family
 
