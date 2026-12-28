@@ -112,10 +112,10 @@ for (const family of ['dialog', 'alert', 'drawer'] as const) {
   }
 }
 
-test('SSR resolves handle triggers inside and after their root', () => {
+test('SSR resolves handle triggers before, inside and after their root', () => {
   const document = parse(fixture.renderHandleTriggers())
   const controls = (id: string) => document.getElementById(id)!.getAttribute('aria-controls')
-  expect(controls('before')).toBeNull()
+  expect(controls('before')).toBe('custom')
   expect(controls('inside')).toBe('custom')
   expect(controls('after')).toBe('custom')
   expect(diagnostics).toEqual([])
