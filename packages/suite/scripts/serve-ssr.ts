@@ -35,6 +35,7 @@ const server = createServer((request, response) => {
         render,
         renderStream,
         renderDialogs,
+        renderDialogControls,
         renderDetachedTrigger,
         renderPositioning,
         renderPopups,
@@ -126,19 +127,26 @@ const server = createServer((request, response) => {
                                                           ? await renderPartChildren(
                                                               query.get('mode') === 'stream'
                                                             )
-                                                          : query.has('detachedTrigger')
-                                                            ? await renderDetachedTrigger(
-                                                                query.get('detachedTrigger'),
-                                                                query.get('placement') === 'before',
+                                                          : query.has('dialogControls')
+                                                            ? await renderDialogControls(
+                                                                query.get('dialogControls')!,
+                                                                query.has('viewport'),
                                                                 query.get('mode') === 'stream'
                                                               )
-                                                            : query.has('streamingLoading')
-                                                              ? await renderStreamingLoading(
-                                                                  query.get('streamingLoading'),
-                                                                  query.get('boundary') ?? 'late',
-                                                                  query.has('chunked')
+                                                            : query.has('detachedTrigger')
+                                                              ? await renderDetachedTrigger(
+                                                                  query.get('detachedTrigger'),
+                                                                  query.get('placement') ===
+                                                                    'before',
+                                                                  query.get('mode') === 'stream'
                                                                 )
-                                                              : render()
+                                                              : query.has('streamingLoading')
+                                                                ? await renderStreamingLoading(
+                                                                    query.get('streamingLoading'),
+                                                                    query.get('boundary') ?? 'late',
+                                                                    query.has('chunked')
+                                                                  )
+                                                                : render()
       ) as string
       /**
        * Hydrate #app using the client entry's matching fixture priority. For RoundOne,

@@ -233,7 +233,8 @@ export function useDialog(name: string): Context {
  * registrations produce no generated references. Content always has a fallback ID.
  * Client registrations invalidate the memo; server reads recompute and defer
  * naming/description attributes through {@link serverAssociations} until rendered
- * descendants have registered. Registry cleanup belongs to each registering part.
+ * descendants have registered. Trigger references to the fallback content ID are
+ * replaced in the same pass. Registry cleanup belongs to each registering part.
  *
  * @param props - Reactive author options and wrapper props; unconsumed props reach the wrapper.
  * @param config - Fixed family kind and core computation used for all parts.
@@ -341,6 +342,12 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
   const memo = createMemo(compute)
   const result = isServer ? compute : memo
   const associations = isServer ? serverAssociations() : undefined
+  // A Trigger serialized before Content registers holds the fallback content ID.
+  associations?.replaceGeneratedId(
+    'aria-controls',
+    untrack(() => id('content')),
+    () => registered('content') ?? id('content')
+  )
   const context: Context = {
     kind,
     own,
