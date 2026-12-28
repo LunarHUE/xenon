@@ -17,6 +17,7 @@ import {
   untrack,
   useContext,
 } from 'solid-js'
+import { createHydratedReference } from '../field/hydrated-reference'
 import { createPositioner } from '../positioning'
 import type { Positioner, PositionerOptions } from '../positioning'
 import { spread } from '../spread'
@@ -290,15 +291,16 @@ export function MenuContent<T extends ValidComponent = 'div'>(
   const id = createUniqueId()
   const rest = omit(props as Record<string, unknown>, 'as', 'ref', 'children')
   onCleanup(context.setContentId(() => own.id ?? id))
+  const labelledBy = createHydratedReference(() =>
+    own['aria-label'] ? undefined : context.triggerId()
+  )
   /** Compose surface attributes and boundary-level keyboard/hover handlers for spread. */
   const part = () => ({
     ...context.engine().parts.content,
     attrs: {
       ...context.engine().parts.content.attrs,
       ...context.life.part().attrs,
-      'aria-labelledby': context.association('aria-labelledby', () =>
-        own['aria-label'] ? undefined : context.triggerId()
-      ),
+      'aria-labelledby': context.association('aria-labelledby', labelledBy),
       'data-side': positioning.state().side,
       'data-align': positioning.state().align,
     },

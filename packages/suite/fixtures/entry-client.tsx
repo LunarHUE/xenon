@@ -20,6 +20,7 @@ import { GroupSsrFixture } from './group-ssr'
 import { VirtualListFixture } from './virtual-list'
 import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
+import { SuspendedParts } from './suspended-parts'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -36,7 +37,9 @@ if (sliderGeometry.some(Boolean)) root.dataset.sliderGeometry = JSON.stringify(s
 const query = new URLSearchParams(location.search)
 hydrate(
   () =>
-    query.has('routedDialog') ? (
+    query.has('suspendedParts') ? (
+      <SuspendedParts />
+    ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (
       <FieldLabelToggle />

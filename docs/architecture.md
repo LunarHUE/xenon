@@ -232,6 +232,11 @@ Cross-cutting, and binding on everything built after this point.
   introduced after an asynchronous boundary has already streamed, still require
   explicit author IDs. This finalization applies to synchronously rendered
   native hosts; it is not a general deferred-attribute API for Solid.
+- NumberField and Menu repair references to a part that suspends while the shell
+  streams. The server can only write the fallback ID there, and Solid skips
+  attribute writes while it hydrates, so a client value that is right on the
+  first read never reaches the DOM. `createHydratedReference` reads undefined
+  until hydration settles, so the live ID arrives as a change and is written.
 
 ## Decisions taken for the toggle family
 

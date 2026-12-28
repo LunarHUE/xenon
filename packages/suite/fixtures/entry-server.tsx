@@ -11,6 +11,7 @@ import { GroupSsrFixture } from './group-ssr'
 import { VirtualListFixture } from './virtual-list'
 import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
+import { SuspendedParts } from './suspended-parts'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -90,6 +91,11 @@ export function renderFieldLabelToggle() {
 /** Render an initially open inline dialog, as a direct link to its route does. */
 export function renderRoutedDialog() {
   return generateHydrationScript() + renderToString(() => <RoutedDialogFixture />)
+}
+
+/** Buffer a stream whose suspended parts arrive after the shell that references them. */
+export async function renderSuspendedParts() {
+  return generateHydrationScript() + (await renderToStream(() => <SuspendedParts />))
 }
 
 /** Render the initial virtual window before the viewport can be measured. */
