@@ -23,6 +23,7 @@ test('references follow suspended parts after a streamed render hydrates', async
   expect(warnings).toEqual([])
 
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
   await page.getByText('Quantity', { exact: true }).click()
