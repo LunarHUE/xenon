@@ -19,6 +19,7 @@ import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
 import { ShortcutHints } from './shortcut-hints'
 import { RadioGroupSsr } from './radio-group-ssr'
+import { PartIdsFixture } from './part-ids'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
 import { PaginationFixture } from './pagination'
@@ -153,6 +154,12 @@ export async function renderCommand(stream = false) {
     ? await renderToStream(() => <CommandFixture />)
     : renderToString(() => <CommandFixture />)
   return generateHydrationScript() + html
+}
+
+/** Render parts with author IDs, through the string or stream renderer. */
+export async function renderPartIds(stream: boolean) {
+  const view = () => <PartIdsFixture />
+  return generateHydrationScript() + (stream ? await renderToStream(view) : renderToString(view))
 }
 
 /** Render the initial virtual window before the viewport can be measured. */

@@ -28,6 +28,7 @@ import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
 import { ShortcutHints } from './shortcut-hints'
 import { RadioGroupSsr } from './radio-group-ssr'
+import { PartIdsFixture } from './part-ids'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
 import { PaginationFixture } from './pagination'
@@ -72,6 +73,8 @@ hydrate(
       <CommandFixture />
     ) : query.has('partChildren') ? (
       <PartChildrenFixture />
+    ) : query.has('partIds') ? (
+      <PartIdsFixture />
     ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (
