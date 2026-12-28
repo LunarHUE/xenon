@@ -171,3 +171,25 @@ for (const [name, options, served, hydrated] of [
     await click('[data-tab="a"]')
     expect(selection(document)).toEqual(only('a'))
   })
+
+for (const from of ['settled', 'effect', 'child'] as const)
+  for (const [served, value] of [
+    ['a', 'b'],
+    ['b', 'a'],
+  ] as const)
+    for (const stream of [false, true])
+      test(`a controlled value changed from ${served} to ${value} while hydrating leaves one tab selected (${from}, ${stream ? 'stream' : 'string'})`, async () => {
+        const options = { value: served, controlled: true, restore: { value, from } }
+        expect(await hydrateSelection(options, stream)).toEqual(only(served))
+        expect(selection(document)).toEqual(only(value))
+        await click('[data-tab="c"]')
+        expect(selection(document)).toEqual(only('c'))
+      })
+
+test('a tab enabled while hydrating drops the served disabled state', async () => {
+  const restore = { value: 'b', from: 'settled' } as const
+  await hydrateSelection({ value: 'a', controlled: true, c: 'disabled', restore })
+  const tab = document.querySelector('[data-tab="c"]')!
+  expect(tab.hasAttribute('disabled')).toBe(false)
+  expect(tab.hasAttribute('data-disabled')).toBe(false)
+})

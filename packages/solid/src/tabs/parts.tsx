@@ -69,11 +69,18 @@ export type TabsPanelProps<T extends ValidComponent = 'div'> = Omit<
 /** Attributes that trigger a new structural focusability probe; child-list changes are also observed. */
 const WATCHED = ['contenteditable', 'disabled', 'href', 'tabindex', 'type']
 
-/** Attributes computed from the root's selection. */
-const SELECTION = ['tabindex', 'hidden', 'aria-selected', 'data-state', 'data-selected']
+/** Attributes computed from the root's selection and its registered tabs. */
+const SELECTION = [
+  'tabindex',
+  'hidden',
+  'aria-selected',
+  'data-state',
+  'data-selected',
+  'data-disabled',
+]
 
 /**
- * Makes settling overwrite the selection the server wrote.
+ * Makes settling overwrite the selection and disabled state the server wrote.
  *
  * @remarks
  * Solid records attributes while hydrating without writing them, so a value the client
