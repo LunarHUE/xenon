@@ -80,16 +80,19 @@ function createSelect(props: SelectProps) {
       )
   })
   const [revision, setRevision] = createSignal(0, { ownedWrite: true })
+  const invalidateIds = () => {
+    if (!isServer) setRevision((value) => value + 1)
+  }
   let triggerRead: (() => string | undefined) | undefined
   let contentRead: (() => string | undefined) | undefined
   const registerId = (part: 'trigger' | 'content', read: () => string | undefined) => {
     if (part === 'trigger') triggerRead = read
     else contentRead = read
-    setRevision((value) => value + 1)
+    invalidateIds()
     return () => {
       if (part === 'trigger' && triggerRead === read) triggerRead = undefined
       if (part === 'content' && contentRead === read) contentRead = undefined
-      setRevision((value) => value + 1)
+      invalidateIds()
     }
   }
   const optionIds = new Map<string, () => string | undefined>()
@@ -99,10 +102,10 @@ function createSelect(props: SelectProps) {
   }
   const registerOptionId = (value: string, read: () => string | undefined) => {
     optionIds.set(value, read)
-    setRevision((n) => n + 1)
+    invalidateIds()
     return () => {
       if (optionIds.get(value) === read) optionIds.delete(value)
-      setRevision((n) => n + 1)
+      invalidateIds()
     }
   }
   const value = () => props.value ?? internal()
@@ -466,7 +469,9 @@ export function SelectOption<T extends ValidComponent = 'div'>(
 export function SelectArrow(props: ComponentProps<'div'>): JSX.Element {
   const rest = omit(props, 'ref')
   const positioning = useSelectionPositioner()
-  onCleanup(() => positioning.setArrow(undefined))
+  onCleanup(() => {
+    if (!isServer) positioning.setArrow(undefined)
+  })
   return (
     <div
       {...rest}

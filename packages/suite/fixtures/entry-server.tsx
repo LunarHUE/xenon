@@ -13,6 +13,7 @@ import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
+import { SsrRegistrationFixture } from './ssr-registration'
 
 /**
  * Renders popup fixture HTML prefixed by the hydration script.
@@ -110,4 +111,9 @@ export async function renderComboboxChildren(stream = false) {
     ? await renderToStream(() => <ComboboxChildrenFixture />)
     : renderToString(() => <ComboboxChildrenFixture />)
   return generateHydrationScript() + html
+}
+
+/** Render parts that register with their root during setup, with matching hydration markers. */
+export function renderSsrRegistration() {
+  return generateHydrationScript() + renderToString(() => <SsrRegistrationFixture />)
 }

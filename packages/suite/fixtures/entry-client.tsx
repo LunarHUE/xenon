@@ -22,6 +22,7 @@ import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { SuspendedParts } from './suspended-parts'
+import { SsrRegistrationFixture } from './ssr-registration'
 
 const root = document.getElementById('app')!
 /** Pre-hydration descendant elements; excludes the root and text/comment nodes. */
@@ -42,6 +43,8 @@ hydrate(
       <ComboboxChildrenFixture />
     ) : query.has('suspendedParts') ? (
       <SuspendedParts />
+    ) : query.has('ssrRegistration') ? (
+      <SsrRegistrationFixture />
     ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (

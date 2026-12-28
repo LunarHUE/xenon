@@ -1,6 +1,6 @@
 import { listbox, getListboxItemId } from '@xenon-ui/core/listbox'
 import type { ListboxOptions as CoreListboxOptions, ListboxValue } from '@xenon-ui/core/listbox'
-import { dynamic } from '@solidjs/web'
+import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import {
   createContext,
@@ -290,8 +290,10 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       return (index: number) => items[index]?.value ?? index
     })
     function Bind(): JSX.Element {
-      setList(useVirtualList())
-      onCleanup(() => setList(undefined))
+      if (!isServer) {
+        setList(useVirtualList())
+        onCleanup(() => setList(undefined))
+      }
       return undefined
     }
     function Row(row: { item: VirtualItem }): JSX.Element {
