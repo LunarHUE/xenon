@@ -96,6 +96,14 @@ function moveFor(
  * stops. Recreate after item order, disabled state, or active state changes.
  */
 export function composite<T>(options: CompositeOptions<T>): CompositeResult<T> {
+  return compositeWithOrigin(options, 'active')
+}
+
+/** A menubar trigger can still hold focus after the tab stop has moved to an enabled peer. */
+export function compositeWithOrigin<T>(
+  options: CompositeOptions<T>,
+  origin: 'active' | 'item'
+): CompositeResult<T> {
   const items = options.items
   const orientation = options.orientation ?? 'horizontal'
   const direction = options.direction ?? 'ltr'
@@ -111,12 +119,12 @@ export function composite<T>(options: CompositeOptions<T>): CompositeResult<T> {
 
   const state: CompositeState<T> = { active, orientation, direction, loop }
 
-  /** Resolves a destination from the captured active value and enabled collection positions. */
-  function targetOf(move: Move): T | undefined {
+  /** The starting item may be disabled. Destinations always come from enabled positions. */
+  function targetOf(move: Move, from: T | undefined): T | undefined {
     if (move === 'first') return entries.first()
     if (move === 'last') return entries.last()
-    if (move === 'forward') return entries.next(active, { loop })
-    return entries.previous(active, { loop })
+    if (move === 'forward') return entries.next(from, { loop })
+    return entries.previous(from, { loop })
   }
 
   const parts = {
@@ -133,8 +141,9 @@ export function composite<T>(options: CompositeOptions<T>): CompositeResult<T> {
             const move = moveFor(event.key, orientation, direction)
             if (move === undefined) return
             event.preventDefault()
-            const target = targetOf(move)
-            if (target !== undefined && target !== active) options.onActiveChange?.(target)
+            const from = origin === 'item' ? item : active
+            const target = targetOf(move, from)
+            if (target !== undefined && target !== from) options.onActiveChange?.(target)
           },
           focus() {
             if (item !== active) options.onActiveChange?.(item)

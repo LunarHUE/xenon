@@ -197,6 +197,11 @@ describe('menubar reactive state', () => {
     expect(view.queryAllByRole('menu')).toHaveLength(0)
     expect(viewTrigger).toHaveAttribute('aria-expanded', 'false')
 
+    // The tab stop moved to File, but the disabled trigger still holds focus.
+    expect(viewTrigger).toHaveFocus()
+    press(viewTrigger, 'ArrowLeft')
+    expect(file).toHaveFocus()
+
     // It is skipped by roving navigation that starts from the repaired stop.
     press(file, 'ArrowRight')
     expect(edit).toHaveFocus()

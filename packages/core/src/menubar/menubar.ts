@@ -1,4 +1,4 @@
-import { composite } from '../composite/composite'
+import { compositeWithOrigin } from '../composite/composite'
 import type { PartProps } from '../part'
 
 /** Caller-owned top-level menu identities and open state. */
@@ -9,7 +9,7 @@ export interface MenubarOptions<T> {
   active?: T
   /** Open top-level menu identity. */
   value?: T
-  /** Exclude disabled triggers from navigation and activation. */
+  /** Skip disabled triggers as destinations and block activation while they hold focus. */
   disabled?: (item: T) => boolean
   /** Trigger text for single-character cyclic typeahead. */
   textValue?: (item: T) => string
@@ -26,7 +26,10 @@ export interface MenubarOptions<T> {
 }
 /** Computes menubar roles, enabled roving navigation, top-level typeahead, and menu opening requests. */
 export function menubar<T>(options: MenubarOptions<T>) {
-  const navigation = composite({ ...options, direction: options.dir, loop: options.loop ?? true })
+  const navigation = compositeWithOrigin(
+    { ...options, direction: options.dir, loop: options.loop ?? true },
+    'item'
+  )
   const root: PartProps<'div'> = {
     attrs: {
       role: 'menubar',
@@ -57,14 +60,14 @@ export function menubar<T>(options: MenubarOptions<T>) {
             options.onValueChange?.(options.value === value ? undefined : value, 'content')
         },
         keydown(event) {
-          if (event.defaultPrevented || event.isComposing || options.disabled?.(value)) return
+          if (event.defaultPrevented || event.isComposing) return
+          nav.on.keydown?.(event as never)
+          if (event.defaultPrevented || options.disabled?.(value)) return
           if (event.key === 'Tab') {
             options.onValueChange?.(undefined)
             return
           }
           if (event.altKey || event.ctrlKey || event.metaKey) return
-          nav.on.keydown?.(event as never)
-          if (event.defaultPrevented) return
           const opening =
             options.orientation === 'vertical'
               ? [options.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight']

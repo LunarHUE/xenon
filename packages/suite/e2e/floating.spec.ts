@@ -107,3 +107,21 @@ test('hydrated context menus, menubars, and navigation panels accept native keyb
   await expect(page.locator('#floating-nav-trigger')).toBeFocused()
   expect(errors).toEqual([])
 })
+
+test('a menu that disables its own trigger returns focus to a navigable menubar', async ({
+  page,
+}) => {
+  await page.goto(url)
+  await expect(page.locator('#app')).toHaveAttribute('data-hydrated', 'true')
+  const edit = page.locator('#floating-edit-trigger')
+  await edit.focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(page.getByRole('menuitem', { name: 'Disable editing' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(edit).toHaveAttribute('aria-disabled', 'true')
+  await expect(edit).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(edit).toHaveAttribute('aria-expanded', 'false')
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.locator('#floating-file-trigger')).toBeFocused()
+})
