@@ -46,7 +46,7 @@ export type TabsListProps<T extends ValidComponent = 'div'> = Omit<
     as?: T
   }
 
-/** Polymorphic tab props; explicit host IDs are reflected in associations after client settling. */
+/** Polymorphic tab props; an explicit host ID also becomes the panel's aria-labelledby. */
 export type TabsTabProps<T extends ValidComponent = 'button'> = Omit<
   ComponentProps<T>,
   Exclude<keyof TabOwn, 'ref'> | 'as'
@@ -122,8 +122,8 @@ export function TabsList<T extends ValidComponent = 'div'>(props: TabsListProps<
  *
  * @remarks
  * Registers during SSR and after client settling, with client cleanup on disposal.
- * A supplied ID is forwarded immediately but claimed for linked attributes only
- * after client settling; claims remain until the root is disposed. Author handlers
+ * A supplied ID is forwarded immediately and claimed for linked attributes at the
+ * same two points; claims remain until the root is disposed. Author handlers
  * precede core handlers and can cancel navigation or selection. Disabled state is
  * inherited from the root and forwarded to Button after author-prop merging.
  * @throws If rendered outside Tabs.
@@ -141,10 +141,16 @@ export function TabsTab<T extends ValidComponent = 'button'>(props: TabsTabProps
     setRef(() => own.ref, node)
   }
 
-  if (isServer) context.register(entry)
+  const claim = () => {
+    if (own.id !== undefined) context.claimId('tab', own.value, own.id)
+  }
+  if (isServer) {
+    claim()
+    context.register(entry)
+  }
 
   onSettled(() => {
-    if (own.id !== undefined) context.claimId('tab', own.value, own.id)
+    claim()
     return context.register(entry)
   })
 
@@ -164,12 +170,12 @@ export function TabsTab<T extends ValidComponent = 'button'>(props: TabsTabProps
  * Keeps a panel mounted and hides it while unselected, unless author props override hidden.
  *
  * @remarks
- * After client settling, claims any author ID and probes descendants with
- * {@link hasFocusable}. A selected panel gets tabindex=0 only when that probe is
- * false. A MutationObserver reruns it for child-list changes and WATCHED attributes
- * throughout the subtree, then disconnects on cleanup. It does not observe layout,
- * visibility changes, or shadow content. SSR starts without a probe result, so a
- * selected panel is served with tabindex=0 and hydration replaces it once probed.
+ * Claims any author ID during SSR and after client settling, when it also probes
+ * descendants with {@link hasFocusable}. A selected panel gets tabindex=0 only when
+ * that probe is false. A MutationObserver reruns it for child-list changes and WATCHED
+ * attributes throughout the subtree, then disconnects on cleanup. It does not observe
+ * layout, visibility changes, or shadow content. SSR starts without a probe result, so
+ * a selected panel is served with tabindex=0 and hydration replaces it once probed.
  * The observer captures value at setup; use a stable panel value. ID claims and
  * cached probe results remain in the root after cleanup. Custom hosts must forward
  * props/ref for probing and associations to work.
@@ -190,8 +196,13 @@ export function TabsPanel<T extends ValidComponent = 'div'>(props: TabsPanelProp
     setRef(() => own.ref, node)
   }
 
-  onSettled(() => {
+  const claim = () => {
     if (own.id !== undefined) context.claimId('panel', own.value, own.id)
+  }
+  if (isServer) claim()
+
+  onSettled(() => {
+    claim()
     const node = el
     if (!node) return
     const value = own.value

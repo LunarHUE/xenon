@@ -75,7 +75,9 @@ function byDomOrder(a: TabEntry, b: TabEntry): number {
  * Server reads rebuild from registrations collected so far, and the root resolves
  * the selection once its own children have registered. Tabs that stream later keep
  * that selection, so served markup never selects two. Generated tab/panel
- * IDs share a stable per-value ordinal; explicit IDs are claimed only on the client.
+ * IDs share a stable per-value ordinal. An explicit ID that the server learns after
+ * serializing the generated one replaces it in aria-controls and aria-labelledby when
+ * the root finishes.
  */
 function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.Element {
   const own = props as Own & { as?: ValidComponent }
@@ -100,6 +102,7 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   const [internal, setInternal] = createSignal(untrack(() => own.defaultValue))
   const [ambient, setAmbient] = createSignal<CompositeDirection>('ltr')
   const [claimed, setClaimed] = createSignal<Record<string, string>>({})
+  const serverClaimed: Record<string, string> = {}
   const [focusable, setFocusable] = createSignal<Record<string, boolean>>({})
 
   const base = createUniqueId()
@@ -113,9 +116,11 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     }
     return ordinal
   }
-  /** Uses a retained author claim before generating the paired part ID. */
+  const generatedId = (part: 'tab' | 'panel', value: string) =>
+    `${base}-${part}-${ordinalOf(value)}`
+  /** Uses a retained author claim before the generated part ID. */
   const idFor = (part: 'tab' | 'panel', value: string) =>
-    claimed()[`${part}:${value}`] ?? `${base}-${part}-${ordinalOf(value)}`
+    (isServer ? serverClaimed : claimed())[`${part}:${value}`] ?? generatedId(part, value)
 
   const orientation = () => own.orientation ?? 'horizontal'
   const direction = () => own.dir ?? ambient()
@@ -204,7 +209,16 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
 
   const context: TabsContextValue = {
     register,
-    claimId: (part, value, id) => setClaimed((prev) => ({ ...prev, [`${part}:${value}`]: id })),
+    claimId(part, value, id) {
+      const key = `${part}:${value}`
+      if (!associations) {
+        setClaimed((prev) => ({ ...prev, [key]: id }))
+        return
+      }
+      serverClaimed[key] = id
+      const reference = part === 'tab' ? 'aria-labelledby' : 'aria-controls'
+      associations.replaceGeneratedId(reference, generatedId(part, value), () => id)
+    },
     probePanel: (value, next) =>
       setFocusable((prev) => (prev[value] === next ? prev : { ...prev, [value]: next })),
     listPart: () => engine().parts.list,
