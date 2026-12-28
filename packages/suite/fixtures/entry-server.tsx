@@ -14,6 +14,7 @@ import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { ListboxSsrFixture } from './listbox-ssr'
+import { StreamingLoading } from './streaming-loading'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
@@ -213,5 +214,28 @@ export async function renderShortcutHints(stream = false) {
   const html = stream
     ? await renderToStream(() => <ShortcutHints />)
     : renderToString(() => <ShortcutHints />)
+  return generateHydrationScript() + html
+}
+
+/**
+ * Render one part behind a Loading boundary with Solid's streaming renderer.
+ * @param chunked - Keep late fragments as the separate templates a browser receives over a
+ * chunked response, instead of awaiting the stream, which inlines them.
+ */
+export async function renderStreamingLoading(scene: string, boundary: string, chunked: boolean) {
+  const errors: unknown[] = []
+  const stream = renderToStream(() => <StreamingLoading scene={scene} boundary={boundary} />, {
+    onError: (error) => errors.push(error),
+  })
+  const html = chunked
+    ? await new Promise<string>((resolve) => {
+        let output = ''
+        stream.pipe({
+          write: (chunk: string) => void (output += chunk),
+          end: () => resolve(output),
+        })
+      })
+    : await stream
+  if (errors.length) throw new AggregateError(errors, 'SSR stream failed')
   return generateHydrationScript() + html
 }
