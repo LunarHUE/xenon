@@ -29,6 +29,7 @@ afterEach(() => {
   controllers.splice(0).forEach((controller) => controller.dispose())
   document.body.replaceChildren()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 test('retains modal presentation and locks until physical exit completes', () => {
@@ -159,4 +160,47 @@ test('inner content defines outside gestures independently of the fullscreen nat
   onOpenChange.mockClear()
   await gesture(element)
   expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+})
+
+test.each([
+  ['the first tab stop', undefined],
+  ['its initialFocus', 'second'],
+])('reopening a nonmodal dialog during its exit focuses %s', (_, initial) => {
+  // jsdom does not lay out elements, so nothing would count as focusable.
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+    { width: 10, height: 10 },
+  ] as unknown as DOMRectList)
+  const trigger = document.createElement('button')
+  document.body.append(trigger)
+  const { element, controller, options, show } = setup({ modal: false })
+  const first = document.createElement('input')
+  const second = document.createElement('input')
+  second.id = 'second'
+  element.append(first, second)
+  const target = initial ? second : first
+  const next = { ...options, modal: false, initialFocus: initial ? second : undefined }
+  controller.update({ ...next, open: false })
+  trigger.focus()
+  controller.update(next)
+  expect(document.activeElement).toBe(target)
+  expect(show).toHaveBeenCalledTimes(1)
+
+  // Only the reopening places focus. Later updates leave it where the user put it.
+  trigger.focus()
+  controller.update({ ...next })
+  expect(document.activeElement).toBe(trigger)
+})
+
+test('initialFocus=false leaves focus alone when a nonmodal dialog reopens during its exit', () => {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+    { width: 10, height: 10 },
+  ] as unknown as DOMRectList)
+  const trigger = document.createElement('button')
+  document.body.append(trigger)
+  const { element, controller, options } = setup({ modal: false })
+  element.append(document.createElement('input'))
+  controller.update({ ...options, modal: false, open: false })
+  trigger.focus()
+  controller.update({ ...options, modal: false })
+  expect(document.activeElement).toBe(trigger)
 })
