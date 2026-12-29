@@ -473,6 +473,7 @@ function buttonProps(part: AnyPart, props: Record<string, unknown>) {
 /**
  * Registers a Button with the nearest dialog-family root or its explicit handle.
  * Activation selects this trigger and its live payload, then requests opening.
+ * Only the active trigger receives expanded=true and data-state=open while open.
  * Detached triggers reconnect when their handle root mounts; earlier clicks are ignored.
  * Author handlers run before the core action and may cancel it. Button owns host
  * semantics, keyboard activation, and disabled/pending interaction gating.
@@ -493,12 +494,14 @@ export function DialogTrigger<T extends ValidComponent = 'button', Payload = unk
   const rest = omit(props as Record<string, unknown>, 'ref', 'id', 'children', 'handle', 'payload')
   const part = (): AnyPart => {
     const root = context()
+    const expanded = !!root?.activeTrigger(entry) && root.result().state.open
     return {
       attrs: {
         ...root?.result().parts.trigger.attrs,
         id: entry.id(),
         'aria-haspopup': 'dialog',
-        'aria-expanded': root?.activeTrigger(entry) && root.result().state.open ? 'true' : 'false',
+        'aria-expanded': expanded ? 'true' : 'false',
+        'data-state': expanded ? 'open' : 'closed',
       },
       on: { click: () => context()?.activate(entry) },
     }

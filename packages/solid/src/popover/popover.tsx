@@ -477,9 +477,9 @@ function buttonProps(part: AnyPart, props: Record<string, unknown>) {
  * @remarks
  * Clicking the current trigger toggles visibility; clicking a different trigger
  * selects it and requests open without remounting content. Only the active trigger
- * receives expanded=true and generated aria-controls while open. Before a host is
- * selected, the first registered trigger is active. Removing the selected trigger
- * closes an open popover unless an Anchor still places it.
+ * receives expanded=true, data-state=open and generated aria-controls while open.
+ * Before a host is selected, the first registered trigger is active. Removing the
+ * selected trigger closes an open popover unless an Anchor still places it.
  * Author handlers can cancel activation through Button/spread, and disabled/pending
  * Button policy gates it. Literal hosts defer SSR controls associations; custom
  * components and triggers outside the root's subtree read the current association
@@ -514,12 +514,14 @@ export function PopoverTrigger<T extends ValidComponent = 'button', Payload = un
     const root = context()
     const original = root?.result().parts.trigger
     const active = root?.activeTrigger(entry) ?? false
+    const expanded = active && !!root?.result().state.open
     return {
       attrs: {
         ...original?.attrs,
         id: entry.id(),
         'aria-haspopup': 'dialog',
-        'aria-expanded': root?.result().state.open && active ? 'true' : 'false',
+        'aria-expanded': expanded ? 'true' : 'false',
+        'data-state': expanded ? 'open' : 'closed',
         'aria-controls':
           root && active
             ? root !== inherited || typeof (props as { as?: ValidComponent }).as === 'function'

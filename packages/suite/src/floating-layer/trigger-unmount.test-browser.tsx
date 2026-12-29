@@ -184,13 +184,8 @@ async function mount(family: Family, list: List, refuse = false) {
     changes,
     errors,
     setIds,
-    /** Rows that claim the overlay. Every Popover.Trigger shares data-state, so read its ARIA state. */
-    marked: () =>
-      host.querySelectorAll(
-        family.role === 'dialog'
-          ? '[data-row][aria-expanded=true]'
-          : '[data-row]:is([data-state=open], [aria-expanded=true])'
-      ),
+    /** Rows that claim the overlay. */
+    marked: () => host.querySelectorAll('[data-row]:is([data-state=open], [aria-expanded=true])'),
     async remove() {
       if (list === 'VirtualList') {
         const scroller = host.querySelector<HTMLElement>('[data-testid="scroller"]')!
