@@ -34,7 +34,7 @@ import {
   getOverlayHandleContext,
 } from '../internal/overlay-handle'
 import type { OverlayHandle } from '../internal/overlay-handle'
-import { OverlayPortal } from '../internal/overlay-portal'
+import { OverlayPortal, OverlayPortalMountContext } from '../internal/overlay-portal'
 import { FloatingViewport } from '../internal/floating-viewport'
 import type { FloatingViewportProps } from '../internal/floating-viewport'
 import { renderChildren } from '../internal/render-children'
@@ -778,8 +778,10 @@ function createPositionerView(
  * author ref runs. Title/description associations use server finalization where
  * needed. A truthy aria-label suppresses generated aria-labelledby; explicit author
  * attributes still take precedence. Current placement is exposed through data-side,
- * data-align, and data-placement. Unmounting removes its ID registration, while the
- * last content element reference remains stored until another ref replaces it.
+ * data-align, and data-placement. While modal, this host is the default destination
+ * for descendant portals, keeping them out of the isolated page. Unmounting removes
+ * its ID registration, while the last content element reference remains stored until
+ * another ref replaces it.
  * @throws If rendered outside Popover or Popover.Positioner.
  */
 export function PopoverContent<T extends ValidComponent = 'div'>(
@@ -797,7 +799,19 @@ export function PopoverContent<T extends ValidComponent = 'div'>(
   }
   const rest = omit(props as Record<string, unknown>, 'as', 'ref', 'id', 'children')
   onCleanup(context.register('content', () => own.id ?? context.id('content')))
-  const children = createMemo(() => own.children)
+  const [element, setElement] = createSignal<HTMLElement | undefined>(undefined, {
+    ownedWrite: true,
+  })
+  const inherited = useContext(OverlayPortalMountContext)
+  /** Modal isolation makes everything outside this host inert, so descendant portals mount in it. */
+  const portalMount = () => {
+    if (context.result().state.modal) return element()
+    if (inherited) return inherited()
+    return isServer ? undefined : document.body
+  }
+  const children = createMemo(() => (
+    <OverlayPortalMountContext value={portalMount}>{own.children}</OverlayPortalMountContext>
+  ))
   const attributes = () =>
     spread(context.result().parts.content, {
       'aria-labelledby': own['aria-label']
@@ -820,6 +834,7 @@ export function PopoverContent<T extends ValidComponent = 'div'>(
   return (
     <Host
       ref={(el: HTMLElement) => {
+        setElement(el)
         context.setContent(el)
         setRef(() => own.ref, el)
       }}
