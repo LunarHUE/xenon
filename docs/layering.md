@@ -74,7 +74,9 @@ outside dismissal of the layers below it without blocking native pointer events.
 A layer using `pass` neither closes nor blocks: the press goes to the layers below
 unless it lands on the passing layer's own element. Opening or closing it leaves a
 gesture in progress alone, and the layer below it still counts as topmost. Tooltip
-uses `pass`. Escape still goes to it first.
+uses `pass`. Escape still goes to it first. Select, Combobox and Command handle Escape
+on their own element, so they check `hasEscapablePassLayer(document)` and leave the
+event for the stack while a passing layer that accepts Escape is on top.
 Keyboard-generated clicks have no matching pointer sequence and are left alone.
 
 A layer can opt in to right clicks with `onContextMenuOutside`. The top layer
