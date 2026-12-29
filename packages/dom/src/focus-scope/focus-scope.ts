@@ -255,7 +255,7 @@ function createManager(document: Document): Manager {
         : (index + (event.shiftKey ? -1 : 1) + nodes.length) % nodes.length
     focus(nodes[next]!)
   }
-  /** Whether focus has left one element for another that has not received it yet. */
+  /** Whether focus is moving between elements. Lasts until focusin, which updates scope ownership. */
   let moving = false
   /** Pending check for a move whose blur handlers changed the DOM. */
   let moveCheck: ReturnType<typeof setTimeout> | undefined
@@ -287,7 +287,7 @@ function createManager(document: Document): Manager {
   const observer = new document.defaultView!.MutationObserver(() => {
     refresh()
     if (!moving) return recoverLost()
-    // Microtasks run between native blur and focus events. Let the move finish,
+    // Microtasks run between native blur, focus and focusin events. Let the move finish,
     // then recover only if its target could not take focus.
     clearTimeout(moveCheck)
     moveCheck = setTimeout(() => {
@@ -301,7 +301,7 @@ function createManager(document: Document): Manager {
     observed.add(node)
     // Moves within one shadow root never dispatch focus events outside it.
     node.addEventListener('blur', onMove, true)
-    node.addEventListener('focus', onMove, true)
+    node.addEventListener('focusin', onMove, true)
     observer.observe(node, {
       subtree: true,
       childList: true,
@@ -333,7 +333,7 @@ function createManager(document: Document): Manager {
     observer.disconnect()
     for (const node of observed) {
       node.removeEventListener('blur', onMove, true)
-      node.removeEventListener('focus', onMove, true)
+      node.removeEventListener('focusin', onMove, true)
     }
     observed.clear()
   }
