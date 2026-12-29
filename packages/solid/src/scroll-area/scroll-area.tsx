@@ -125,8 +125,13 @@ function styles(
 /** Root whose native viewport owns scrolling; custom tracks are optional siblings. */
 function ScrollAreaRoot<T extends ValidComponent = 'div'>(props: ScrollAreaProps<T>): JSX.Element {
   const own = props as ScrollAreaProps<'div'>
-  const [viewport, setViewport] = createSignal<HTMLElement>()
-  const [content, setContent] = createSignal<HTMLElement>()
+  // Viewport and Content clear these from onCleanup.
+  const [viewport, setViewport] = createSignal<HTMLElement | undefined>(undefined, {
+    ownedWrite: true,
+  })
+  const [content, setContent] = createSignal<HTMLElement | undefined>(undefined, {
+    ownedWrite: true,
+  })
   const [metrics, setMetrics] = createSignal<ScrollAreaMetrics>(empty)
   const [hover, setHover] = createSignal(false)
   const [focus, setFocus] = createSignal(false)
