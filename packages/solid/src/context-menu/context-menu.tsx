@@ -1,7 +1,7 @@
 import { booleanAttribute, setRef } from '../internal/host'
 import { dynamic } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import { createMemo, createUniqueId, omit, onCleanup, onSettled, untrack } from 'solid-js'
+import { createMemo, createUniqueId, omit, onCleanup, onSettled } from 'solid-js'
 import { contextMenu } from '@xenon-ui/core/context-menu'
 import type { ContextMenuPoint } from '@xenon-ui/core/context-menu'
 import { createMenu } from '../menu/root'
@@ -48,9 +48,7 @@ export function ContextMenuTrigger<T extends ValidComponent = 'div'>(
     payload: () => undefined,
   }
   onCleanup(context.registerTrigger(entry))
-  onSettled(() => {
-    if (entry.element && !untrack(context.trigger)) context.setTrigger(entry.element)
-  })
+  onSettled(() => context.adoptTrigger(entry))
   let timer: ReturnType<typeof setTimeout> | undefined
   let start: ContextMenuPoint | undefined
   let suppressReleaseClick = false

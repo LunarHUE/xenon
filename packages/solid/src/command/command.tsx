@@ -21,6 +21,7 @@ import type { Accessor } from 'solid-js'
 import { serverAssociations } from '../field/server-associations'
 import type { Association } from '../field/server-associations'
 import { booleanAttribute, setRef } from '../internal/host'
+import { escapeClosesTooltip } from '../internal/tooltip-escape'
 import { createShortcut } from '../shortcuts/shortcuts'
 import type { ShortcutHandle } from '../shortcuts/shortcuts'
 import { spread } from '../spread'
@@ -497,6 +498,9 @@ export function CommandInput(props: CommandInputProps): JSX.Element {
       },
       on: {
         ...core.on,
+        keydown(event) {
+          if (!escapeClosesTooltip(event)) core.on.keydown?.(event)
+        },
         input(event) {
           context.setQuery(event.currentTarget.value)
           // Controlled queries can refuse the edit.

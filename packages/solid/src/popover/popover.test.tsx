@@ -96,7 +96,7 @@ describe('Popover', () => {
     expect(container.querySelector('[role="dialog"]')).toBe(content)
     expect(content).not.toHaveAttribute('hidden')
   })
-  test('removing the active trigger falls back to a remaining mounted trigger', () => {
+  test('removing the active trigger closes the popover and a remaining trigger can open it', () => {
     const [visible, setVisible] = createSignal(true)
     const { getByText } = render(() => (
       <Popover>
@@ -113,10 +113,10 @@ describe('Popover', () => {
     flush()
     setVisible(false)
     flush()
-    expect(getByText('Second')).toHaveAttribute('aria-expanded', 'true')
+    expect(getByText('Second')).toHaveAttribute('aria-expanded', 'false')
     getByText('Second').click()
     flush()
-    expect(getByText('Second')).toHaveAttribute('aria-expanded', 'false')
+    expect(getByText('Second')).toHaveAttribute('aria-expanded', 'true')
   })
 })
 
