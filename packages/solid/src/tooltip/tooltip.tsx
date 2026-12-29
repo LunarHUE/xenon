@@ -19,7 +19,7 @@ import {
 } from 'solid-js'
 import {
   Popover,
-  HoverPositioner,
+  HintPositioner,
   usePopover,
   createPopoverHandle,
   PopoverViewport,
@@ -395,7 +395,7 @@ export function TooltipTrigger<T extends ValidComponent = 'button', Payload = un
 export function TooltipPositioner(props: TooltipPositionerProps): JSX.Element {
   const context = useTooltip()
   return (
-    <HoverPositioner {...props} pointerEvents={context.behavior().hoverable ? 'auto' : 'none'} />
+    <HintPositioner {...props} pointerEvents={context.behavior().hoverable ? 'auto' : 'none'} />
   )
 }
 /** Renders nonfocusable tooltip semantics inside the existing positioning and presence host. */
