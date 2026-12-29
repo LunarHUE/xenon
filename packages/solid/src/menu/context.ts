@@ -35,6 +35,8 @@ export interface MenuContextValue {
   focusRevision(): number
   /** Every mounted trigger is an inside branch, including inactive openers. */
   triggerElements(): HTMLElement[]
+  /** Triggers of adjacent menus that switch from this one. They count as inside, so using one is not an outside dismissal. */
+  siblingTriggers(): HTMLElement[]
   /** Register a possible opener without changing the active trigger. */
   registerTrigger(entry: MenuTriggerEntry): () => void
   /** Select an opener, its data, and optional initial edge. Same-trigger click can toggle. */
