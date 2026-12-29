@@ -572,9 +572,17 @@ export function DialogContent(props: DialogContentProps): JSX.Element {
       delete attrs[name]
     return { ...attrs, ...rest }
   }
+  /** Take back the pointer events that a non-modal Viewport gives up. */
+  const style = () => {
+    if (context.result().state.modal) return props.style
+    return typeof props.style === 'string'
+      ? `pointer-events:auto;${props.style}`
+      : { 'pointer-events': 'auto' as const, ...props.style }
+  }
   return (
     <div
       {...attributes()}
+      style={style()}
       ref={(el) => {
         surface = el
         context.setContent(el)
@@ -590,7 +598,9 @@ export function DialogContent(props: DialogContentProps): JSX.Element {
  * animation; this host retains native modality until that exit finishes. Descendant
  * portals inherit its inner Content so native modal inertness and focus containment
  * both permit their content.
- * Author styles override the neutral fullscreen layout and scrolling defaults.
+ * A non-modal host sets pointer-events to none, and its Content sets it back to auto,
+ * so presses beside Content reach the page underneath.
+ * Author styles override these pointer, fullscreen layout and scrolling defaults.
  */
 export function DialogViewport(props: DialogViewportProps): JSX.Element {
   return <DialogHost {...props} viewport />
@@ -772,7 +782,7 @@ function DialogHost(
         style={
           viewport
             ? typeof props.style === 'string'
-              ? `position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;background:transparent;border:0;padding:0;overflow:auto;${props.style}${context.result().state.status === 'exited' ? ';display:none' : ''}`
+              ? `position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;background:transparent;border:0;padding:0;overflow:auto;${context.result().state.modal ? '' : 'pointer-events:none;'}${props.style}${context.result().state.status === 'exited' ? ';display:none' : ''}`
               : {
                   position: 'fixed',
                   inset: '0',
@@ -785,6 +795,7 @@ function DialogHost(
                   border: '0',
                   padding: '0',
                   overflow: 'auto',
+                  ...(context.result().state.modal ? {} : { 'pointer-events': 'none' as const }),
                   ...props.style,
                   ...(context.result().state.status === 'exited' ? { display: 'none' } : {}),
                 }
