@@ -292,9 +292,13 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
   const [selected, setSelected] = createSignal<TriggerEntry | undefined>(undefined, {
     ownedWrite: true,
   })
-  const [invoker, setInvoker] = createSignal<TriggerEntry | undefined>(undefined, {
-    ownedWrite: true,
-  })
+  let invoker: TriggerEntry | undefined
+  const [request, setRequest] = createSignal({}, { ownedWrite: true })
+  /** Attribute this opening request to a trigger; a fresh token also reports repeated requests. */
+  const claim = (entry: TriggerEntry) => {
+    invoker = entry
+    setRequest({})
+  }
   const [payload, setPayload] = createSignal<unknown | undefined>(undefined, { ownedWrite: true })
   const activeEntry = () => {
     revision()
@@ -332,9 +336,9 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
   // Forget the invoker once its session ends, or when the author vetoes its request,
   // so a later programmatic opening restores focus to its own opener.
   createEffect(
-    () => (!open() && life.status() === 'exited' ? invoker() : undefined),
-    (stale) => {
-      if (stale) setInvoker(undefined)
+    () => ({ closed: !open() && life.status() === 'exited', request: request() }),
+    ({ closed }) => {
+      if (closed) invoker = undefined
     }
   )
   const compute = () => {
@@ -366,7 +370,10 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
     own,
     result,
     change,
-    invoker: () => invoker()?.element,
+    invoker: () => {
+      request()
+      return invoker?.element
+    },
     trigger,
     registerTrigger(entry) {
       triggers.push(entry)
@@ -374,13 +381,13 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
       return () => {
         triggers = triggers.filter((candidate) => candidate !== entry)
         if (untrack(selected) === entry) setSelected(undefined)
-        if (untrack(invoker) === entry) setInvoker(undefined)
+        if (invoker === entry) invoker = undefined
         if (!isServer) setRevision(++version)
       }
     },
     activate(entry) {
       select(entry, entry.payload())
-      setInvoker(entry)
+      claim(entry)
       change(true)
     },
     activeTrigger: (entry) => activeEntry() === entry,
@@ -419,7 +426,7 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
               : untrack(activeEntry)
           if (command.type === 'open' && command.triggerId !== undefined && !entry) return
           select(entry, command.type === 'payload' ? command.payload : entry?.payload())
-          if (command.type === 'open' && command.triggerId !== undefined) setInvoker(entry)
+          if (command.type === 'open' && command.triggerId !== undefined && entry) claim(entry)
           change(true)
         },
       })
