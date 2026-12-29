@@ -1,6 +1,7 @@
 import { render } from '@solidjs/web'
 import { Command, useCommand } from '@xenon-ui/solid/command'
-import { flush, Show } from 'solid-js'
+import { Dialog } from '@xenon-ui/solid/dialog'
+import { createSignal, flush, Show } from 'solid-js'
 import { expect, onTestFinished, test, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
@@ -71,3 +72,97 @@ test.each([
   await expect.poll(() => document.querySelector('dialog')).toBeNull()
   expect(s.change.mock.calls).toEqual([[false]])
 })
+
+test.each([
+  ['a controlled', true],
+  ['an uncontrolled', false],
+])(
+  'reopening %s dialog during its exit transition starts a fresh palette',
+  async (_, controlled) => {
+    const container = document.createElement('div')
+    const style = document.createElement('style')
+    style.textContent = `
+      .reopen-exit { opacity: 1; transition: opacity 2s linear; }
+      .reopen-exit[data-state='closed'] { opacity: 0; }
+    `
+    document.body.append(style, container)
+    const [open, setOpen] = createSignal(false)
+    const handle = Dialog.createHandle()
+    function Pages() {
+      const command = useCommand()
+      return (
+        <>
+          <button onClick={() => command.pushPage('sub')}>Push page</button>
+          <output>{command.pages().join('/')}</output>
+        </>
+      )
+    }
+    const dispose = render(
+      () => (
+        <>
+          <button id="opener">Opener</button>
+          <Command.Dialog
+            handle={handle}
+            open={controlled ? open() : undefined}
+            onOpenChange={setOpen}
+            contentProps={{ class: 'reopen-exit' }}
+          >
+            <Pages />
+            <Command.Input aria-label="Search" />
+            <Command.List>
+              <Command.Item value="apple">Apple</Command.Item>
+              <Command.Item value="banana">Banana</Command.Item>
+            </Command.List>
+          </Command.Dialog>
+        </>
+      ),
+      container
+    )
+    onTestFinished(() => {
+      dispose()
+      container.remove()
+      style.remove()
+      flush()
+    })
+    flush()
+    const input = () => document.querySelector<HTMLInputElement>('[role="combobox"]')
+    const content = () => document.querySelector<HTMLElement>('.reopen-exit')
+    const pages = () => document.querySelector('output')!.textContent
+    const toggle = () => userEvent.keyboard('{Control>}k{/Control}')
+    const opener = document.querySelector<HTMLElement>('#opener')!
+    opener.focus()
+    await toggle()
+    await expect.poll(() => input() !== null && document.activeElement === input()).toBe(true)
+    const surface = content()
+
+    await userEvent.click(document.querySelector('dialog button')!)
+    await expect.poll(pages).toBe('sub')
+    await userEvent.fill(input()!, 'ban')
+    await expect
+      .poll(() => document.querySelectorAll('[role="option"]:not([hidden])').length)
+      .toBe(1)
+
+    await toggle()
+    await expect.poll(() => content()?.hasAttribute('data-ending-style')).toBe(true)
+    await expect.poll(() => content()!.getAnimations().length).toBeGreaterThan(0)
+    if (controlled) setOpen(true)
+    else handle.open()
+    flush()
+    expect(content()!.dataset.state).toBe('open')
+
+    // The same surface proves the reopen landed before the exit finished.
+    expect(content()).toBe(surface)
+    expect(input()!.value).toBe('')
+    expect(pages()).toBe('')
+    expect(document.querySelectorAll('[role="option"]:not([hidden])')).toHaveLength(2)
+    await expect.poll(() => document.activeElement === input()).toBe(true)
+    await expect
+      .poll(() => input()!.getAttribute('aria-activedescendant'))
+      .toBe(document.querySelector('[role="option"][data-value="apple"]')!.id)
+
+    // Closing after the reopen still returns focus to the original opener.
+    await userEvent.keyboard('{Escape}')
+    await expect.poll(() => document.querySelector('dialog'), { timeout: 5000 }).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  }
+)
