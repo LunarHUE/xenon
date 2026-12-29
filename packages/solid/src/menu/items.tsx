@@ -200,6 +200,9 @@ function createItem<T extends ValidComponent>(
   }
   let hoverTimer: ReturnType<typeof setTimeout> | undefined
   const openSub = () => {
+    // A click or key can open the submenu first; a leftover hover delay would reopen it later.
+    clearTimeout(hoverTimer)
+    hoverTimer = undefined
     if (!entry.disabled()) child.change(true, 'first')
   }
   if (config.sub) {
@@ -301,11 +304,7 @@ function createItem<T extends ValidComponent>(
           context.focus(entry)
           if (config.sub) {
             child.enter()
-            if (!child.open() && !hoverTimer)
-              hoverTimer = setTimeout(() => {
-                hoverTimer = undefined
-                openSub()
-              }, 150)
+            if (!child.open() && !hoverTimer) hoverTimer = setTimeout(openSub, 150)
           }
         },
         pointerleave() {

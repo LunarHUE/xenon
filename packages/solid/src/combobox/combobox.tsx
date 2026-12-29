@@ -33,6 +33,7 @@ import type { SelectionPopupProps, SelectionPopupSource } from '../internal/sele
 import { spread } from '../spread'
 import { OverlayPortal } from '../internal/overlay-portal'
 import { subscribeFormReset } from '../internal/form-reset'
+import { escapeClosesTooltip } from '../internal/tooltip-escape'
 import { renderChildren } from '../internal/render-children'
 import { VirtualList, useVirtualList } from '../virtual-list/virtual-list'
 import type { VirtualItem, VirtualOptions, VirtualizerHandle } from '../virtual-list/virtual-list'
@@ -524,6 +525,9 @@ function ComboboxInput(props: ComboboxInputProps): JSX.Element {
     ...context.engine().parts.input,
     on: {
       ...context.engine().parts.input.on,
+      keydown(event) {
+        if (!escapeClosesTooltip(event)) context.engine().parts.input.on.keydown?.(event)
+      },
       compositionstart() {
         composing = true
       },

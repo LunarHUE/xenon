@@ -128,7 +128,8 @@ trigger, respecting RTL. Escape closes only the current menu. Tab closes the
 entire chain and lets the browser move from the root trigger to the adjacent
 tab stop; Shift+Tab moves backward. Pointer movement highlights items. Submenu
 hover opening waits 150ms; leaving has a 200ms grace period to cross into the
-submenu. This is a timed grace period, not a geometric safe polygon.
+submenu. This is a timed grace period, not a geometric safe polygon. Moving to
+or pressing another item in a parent menu closes only the submenus below it.
 
 The keyboard model follows the [APG menu button pattern](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/)
 and [menu pattern](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/).

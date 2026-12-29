@@ -488,7 +488,12 @@ export function createFloatingLayer(
           initialFocus: options.initialFocus,
           restoreFocus: false,
         })
-      } else scope?.update({ contain: options.modal ?? false, restoreFocus: false })
+      } else
+        scope?.update({
+          contain: options.modal ?? false,
+          restoreFocus: false,
+          exiting: !options.open,
+        })
       if (options.open && !previous.open) restore = true
     },
     dispose() {
