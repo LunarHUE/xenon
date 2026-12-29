@@ -123,10 +123,11 @@ test('dialog.focus.2: Escape commits an uncommitted NumberField draft before foc
       </Dialog.Content>
     </Dialog>
   ))
-  await userEvent.click(view.getByRole('button', { name: 'Open' }))
+  const trigger = view.getByRole('button', { name: 'Open' })
+  await userEvent.click(trigger)
   await userEvent.fill(view.getByLabelText('Amount'), '42')
   await userEvent.keyboard('{Escape}')
-  await expect.element(view.getByRole('button', { name: 'Open' })).toHaveFocus()
+  await expect.element(trigger).toHaveFocus()
   flush()
   expect(errors).toEqual([])
   expect(value()).toBe(42)
@@ -144,10 +145,11 @@ test('dialog.focus.2: Escape commits an uncommitted TagsInput draft before focus
       </Dialog.Content>
     </Dialog>
   ))
-  await userEvent.click(view.getByRole('button', { name: 'Open' }))
+  const trigger = view.getByRole('button', { name: 'Open' })
+  await userEvent.click(trigger)
   await userEvent.fill(view.getByLabelText('Tags'), 'draft')
   await userEvent.keyboard('{Escape}')
-  await expect.element(view.getByRole('button', { name: 'Open' })).toHaveFocus()
+  await expect.element(trigger).toHaveFocus()
   flush()
   expect(errors).toEqual([])
   expect(value()).toEqual(['draft'])
