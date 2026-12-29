@@ -61,7 +61,8 @@ function useAvatar(): AvatarContextValue {
 
 /** Coordinate one image and fallback. No network work or timers run during SSR. */
 function AvatarRoot<T extends ValidComponent = 'span'>(props: AvatarProps<T>): JSX.Element {
-  const [state, setState] = createSignal<AvatarState>('idle')
+  // Image restores idle from its cleanup, which can run inside an owned scope.
+  const [state, setState] = createSignal<AvatarState>('idle', { ownedWrite: true })
   const context: AvatarContextValue = {
     state,
     setState,
