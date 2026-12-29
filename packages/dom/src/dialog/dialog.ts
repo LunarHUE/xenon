@@ -47,6 +47,11 @@ export interface DialogControllerOptions {
    */
   finalFocus?: HTMLElement
   /**
+   * Used when finalFocus, the captured opener, and the return target of a closed
+   * popup that held the opener are all ineligible.
+   */
+  fallbackFocus?: HTMLElement
+  /**
    * Requests false while logically open with an active session. Does not
    * assign controlled state. Escape/cancel requests run during dispatch; outside
    * pointer requests follow {@link registerLayer} timing. Native close requests
@@ -73,7 +78,7 @@ export interface DialogController {
    * Replaces all options and synchronously reconciles active/native state.
    * Active sessions update dismissal settings; modality changes recreate them.
    * Initial focus applies to new sessions and to nonmodal sessions reopened
-   * during exit, while final focus uses the latest options.
+   * during exit, while final and fallback focus use the latest options.
    * Does nothing after disposal.
    */
   update(options: DialogControllerOptions): void
@@ -287,9 +292,11 @@ export function createDialogController(
       node.ownerDocument === document &&
       node.isConnected &&
       isFocusable(node, { getShadowRoot: true })
-    let target: Element | null | undefined = usable(options.finalFocus)
-      ? options.finalFocus
-      : ending.returnTarget(usable)
+    let target: Element | null | undefined = [
+      options.finalFocus,
+      ending.returnTarget(usable),
+      options.fallbackFocus,
+    ].find(usable)
     let ancestor = ending.parent
     while (ancestor) {
       if (!usable(target) || (ancestor.disposed && contains(ancestor.element, target)))

@@ -273,3 +273,47 @@ test('follows a closed ancestor dialog to the trigger of its closed floating lay
   second.controller.dispose()
   expect(document.activeElement).toBe(popup.trigger)
 })
+
+test('restores focus to the final target, then the opener, then the fallback', () => {
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  const [final, opener, fallback] = ['final', 'opener', 'fallback'].map((name) => {
+    const button = document.createElement('button')
+    button.textContent = name
+    document.body.append(button)
+    return button
+  }) as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement]
+  const { controller, options, element } = setup({ active: false, open: false })
+  const cycle = (finalFocus?: HTMLElement) => {
+    opener.focus()
+    const next = { ...options, finalFocus, fallbackFocus: fallback }
+    controller.update({ ...next, open: true, active: true })
+    element.tabIndex = -1
+    element.focus()
+    return () => controller.update({ ...next, open: false, active: false })
+  }
+  cycle(final)()
+  expect(document.activeElement).toBe(final)
+  cycle()()
+  expect(document.activeElement).toBe(opener)
+  const close = cycle()
+  opener.remove()
+  close()
+  expect(document.activeElement).toBe(fallback)
+})
+
+test.each([
+  ['the trigger of a closed floating layer', false],
+  ['the fallback when that trigger is gone too', true],
+])('returns focus to %s', (_, removed) => {
+  const popup = floating()
+  const fallback = document.createElement('button')
+  fallback.getClientRects = popup.trigger.getClientRects
+  document.body.append(fallback)
+  const { controller, element } = setup({ fallbackFocus: fallback })
+  element.tabIndex = -1
+  element.focus()
+  popup.close()
+  if (removed) popup.trigger.remove()
+  controller.dispose()
+  expect(document.activeElement).toBe(removed ? fallback : popup.trigger)
+})
