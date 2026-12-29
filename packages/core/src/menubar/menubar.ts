@@ -1,4 +1,4 @@
-import { compositeWithOrigin } from '../composite/composite'
+import { composite } from '../composite/composite'
 import type { PartProps } from '../part'
 
 /** Caller-owned top-level menu identities and open state. */
@@ -26,10 +26,7 @@ export interface MenubarOptions<T> {
 }
 /** Computes menubar roles, enabled roving navigation, top-level typeahead, and menu opening requests. */
 export function menubar<T>(options: MenubarOptions<T>) {
-  const navigation = compositeWithOrigin(
-    { ...options, direction: options.dir, loop: options.loop ?? true },
-    'item'
-  )
+  const navigation = composite({ ...options, direction: options.dir, loop: options.loop ?? true })
   const root: PartProps<'div'> = {
     attrs: {
       role: 'menubar',
