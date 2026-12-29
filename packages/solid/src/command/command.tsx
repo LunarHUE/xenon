@@ -10,6 +10,7 @@ import {
   createProjection,
   createSignal,
   createUniqueId,
+  flush,
   omit,
   onCleanup,
   onSettled,
@@ -310,7 +311,10 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
     const before = untrack(pages)
     entry?.onSelect?.(value, event)
     own.onSelect?.(value, event)
-    bridge?.selected(event, untrack(pages) !== before)
+    if (!bridge) return
+    // Apply the handlers' writes so an opened page shows in pages.
+    flush()
+    bridge.selected(event, untrack(pages) !== before)
   }
   // Keep the highlight in view. A virtual list scrolls by index, which also mounts the row.
   createEffect(

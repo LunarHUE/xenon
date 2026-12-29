@@ -51,6 +51,8 @@ Candidates are refreshed on navigation. A mutation observer also detects when
 focused content is removed, hidden, disabled, or made inert. Recovery prefers
 the last usable inside target, then the first tab stop, then the container. If a
 replacement view already focused its own control, that focus is preserved.
+If a blur handler changes the DOM while focus is moving to another element,
+recovery waits for the move to finish and runs only if focus was still lost.
 Observation includes discovered open shadow roots and registered branches.
 
 `update` replaces `contain`, `restoreFocus`, and `finalFocus`; omitted options

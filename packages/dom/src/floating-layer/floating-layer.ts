@@ -62,6 +62,8 @@ export interface FloatingLayerOptions {
   closeOnEscape?: boolean
   /** Allow eligible outside-pointer dismissal while open. Defaults to true. */
   closeOnOutside?: boolean
+  /** Also dismiss when a contextmenu event lands outside while open. Defaults to false. */
+  closeOnContextMenuOutside?: boolean
   /** Allow deferred outside-focus dismissal for positioned, nonmodal, open top layers. Defaults to true. */
   closeOnFocusOutside?: boolean
   /** Bridge nonmodal trigger/first-content Tab edges across portal DOM order. Defaults to false. */
@@ -208,6 +210,10 @@ export function createFloatingLayer(
       options.open && options.closeOnOutside !== false ? ('dismiss' as const) : ('ignore' as const),
     onEscapeKeyDown: options.onEscapeKeyDown,
     onPointerOutside: options.onPointerOutside,
+    onContextMenuOutside:
+      options.open && options.closeOnContextMenuOutside
+        ? () => request('pointer-outside')
+        : undefined,
     onDismiss(event: KeyboardEvent | PointerEvent) {
       request(event.type === 'keydown' ? 'escape' : 'pointer-outside')
     },

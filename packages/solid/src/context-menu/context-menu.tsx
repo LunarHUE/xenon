@@ -4,7 +4,7 @@ import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import { createMemo, createUniqueId, omit, onCleanup, onSettled, untrack } from 'solid-js'
 import { contextMenu } from '@xenon-ui/core/context-menu'
 import type { ContextMenuPoint } from '@xenon-ui/core/context-menu'
-import { MenuRoot } from '../menu/root'
+import { createMenu } from '../menu/root'
 import type { MenuProps } from '../menu/root'
 import { useMenu } from '../menu/context'
 import type { MenuTriggerEntry } from '../menu/context'
@@ -24,10 +24,9 @@ export type ContextMenuTriggerProps<T extends ValidComponent = 'div'> = Omit<
   /** Allow the native context menu and suppress all custom opening gestures. */
   disabled?: JSX.BooleanAttribute
 }
-/** Provides shared Menu state for a context-menu region and popup. */
+/** Provides shared Menu state for a context-menu region and popup. A right click outside closes it. */
 export function ContextMenuRoot<Payload = unknown>(props: ContextMenuProps<Payload>): JSX.Element {
-  const rest = omit(props as unknown as Record<string, unknown>, 'children')
-  return <MenuRoot {...rest} children={props.children} />
+  return createMenu(props, undefined, true)
 }
 /**
  * Opens at client coordinates, keyboard region center, or a 500ms touch hold.
