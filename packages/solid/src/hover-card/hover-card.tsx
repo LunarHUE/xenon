@@ -214,18 +214,22 @@ export function HoverCardTrigger<T extends ValidComponent = 'a', Payload = unkno
     if (entry.element && !untrack(value.root.trigger)) value.root.setTrigger(entry.element)
     return () => {
       value.entries.delete(entry)
-      if (!isServer && untrack(value.root.trigger) === entry.element) {
-        value.intent.cancel()
-        value.root.change(false)
-      }
       release()
     }
+  }
+  const close = (value: Context) => {
+    if (untrack(value.root.trigger) !== entry.element) return
+    value.intent.cancel()
+    value.root.change(false)
   }
   if (!handle) {
     onCleanup(register(inherited!))
     onSettled(() => {
       if (entry.element && !untrack(inherited!.root.trigger))
         inherited!.root.setTrigger(entry.element)
+      // Closing runs onOpenChange, which may write app signals. Solid 2.0.5+ rejects
+      // those writes in onCleanup but allows them here. This also runs before release.
+      return () => close(inherited!)
     })
   }
   const rest = omit(
@@ -288,7 +292,18 @@ export function HoverCardTrigger<T extends ValidComponent = 'a', Payload = unkno
       {props.children}
     </Host>
   )
-  return handle ? renderDetachedTrigger(context, register, view) : view()
+  if (!handle) return view()
+  return renderDetachedTrigger(
+    context,
+    (value) => {
+      const release = register(value)
+      return () => {
+        if (!isServer) close(value)
+        release()
+      }
+    },
+    view
+  )
 }
 
 /** Hoverable focus region inside Positioner. It never takes focus automatically. */
