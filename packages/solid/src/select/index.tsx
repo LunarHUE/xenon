@@ -26,6 +26,7 @@ import { spread } from '../spread'
 import { OverlayPortal } from '../internal/overlay-portal'
 import { serverAssociations } from '../field/server-associations'
 import { subscribeFormReset } from '../internal/form-reset'
+import { escapeClosesTooltip } from '../internal/tooltip-escape'
 
 type SelectOptions = NativeBooleanAttributes<CoreSelectOptions>
 
@@ -332,6 +333,7 @@ export function SelectTrigger<T extends ValidComponent = 'button'>(
     on: {
       ...context.engine().parts.trigger.on,
       keydown(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
+        if (escapeClosesTooltip(event)) return
         context.engine().parts.trigger.on.keydown?.(event)
         if (event.key === 'Tab') flush()
       },
