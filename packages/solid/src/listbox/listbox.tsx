@@ -1,6 +1,7 @@
 import { listbox, getListboxItemId } from '@xenon-ui/core/listbox'
 import type { ListboxOptions as CoreListboxOptions, ListboxValue } from '@xenon-ui/core/listbox'
-import { dynamic } from '@solidjs/web'
+import type { AnyPart } from '@xenon-ui/core'
+import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import {
   createContext,
@@ -8,12 +9,14 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  isHydrating,
   omit,
   onCleanup,
   onSettled,
   untrack,
   useContext,
 } from 'solid-js'
+import { serverAssociations } from '../field/server-associations'
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
 import { spread } from '../spread'
@@ -118,6 +121,10 @@ interface ContextValue {
   engine(): ReturnType<typeof listbox>
   /** Registers an option and returns its cleanup. */
   register(entry: Entry): () => void
+  /** Registers an option during server rendering, where effects never run. */
+  registerServer(entry: Entry): void
+  /** Semantics and handlers of one option. */
+  item(value: string): AnyPart
   /** Whether pointerdown must preserve an external focus owner. */
   virtualFocus(): boolean
 }
@@ -166,7 +173,10 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
   let timer: ReturnType<typeof setTimeout> | undefined
   let host: HTMLElement | undefined
   let focusing = false
-  const entryFor = (key: string) => entries().find((entry) => entry.value() === key)
+  /** Options rendered on the server by value, in render order. */
+  const rendered = new Map<string, Entry>()
+  const entryFor = (key: string) =>
+    isServer ? rendered.get(key) : entries().find((entry) => entry.value() === key)
   const virtual = untrack(() => own.virtual)
   const [list, setList] = createSignal<VirtualListContextValue | undefined>(undefined, {
     ownedWrite: true,
@@ -200,13 +210,13 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       focusing = false
     }
   }
-  const engine = createMemo(() =>
+  const selection = () => own.value ?? value()
+  const requested = () => own.activeValue ?? activeValue()
+  const build = (items: readonly string[]) =>
     listbox({
-      items: own.items
-        ? own.items.map((item) => item.value)
-        : entries().map((entry) => entry.value()),
-      value: own.value ?? value(),
-      activeValue: own.activeValue ?? activeValue(),
+      items,
+      value: selection(),
+      activeValue: requested(),
       selectionMode: own.selectionMode,
       disabled: booleanAttribute(own.disabled),
       readonly: booleanAttribute(own.readonly),
@@ -233,7 +243,46 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
         timer = setTimeout(() => setSearch(''), 700)
       },
     })
+  const engine = createMemo(() =>
+    build(own.items ? own.items.map((item) => item.value) : entries().map((entry) => entry.value()))
   )
+  // The server memo runs before any option registers, so without items data the root
+  // defers the attributes that depend on its options until they have rendered.
+  const associations = isServer && !untrack(() => own.items) ? serverAssociations() : undefined
+  /** The option already written as active on the server. */
+  let written: string | undefined
+  const serverItem = (value: string): AnyPart => {
+    if (written !== undefined && written !== value) return engine().parts.item(value)
+    // Later options are unknown, except that a requested or selected value outranks the
+    // first enabled option. Expect those to render, so at most one option is active.
+    const expected = [requested(), selection()].flat().filter((key) => key !== undefined)
+    const next = build([...new Set([...rendered.keys(), ...expected])])
+    if (next.state.activeValue === value) written = value
+    return next.parts.item(value)
+  }
+  const serverRoot = () => {
+    const { state, parts } = build([...rendered.keys()])
+    // An expected option can turn out disabled or absent. The root then keeps the tab stop.
+    return state.activeValue === written ? parts.root.attrs : { ...parts.root.attrs, tabindex: 0 }
+  }
+  const rootPart = (): AnyPart => {
+    const part = engine().parts.root
+    // Custom hosts may inspect their props, so they never receive deferred attributes.
+    if (!associations || typeof (own.as ?? 'div') !== 'string') return part
+    const defer = (name: 'tabindex' | 'aria-activedescendant' | 'data-empty') => {
+      const read = () => serverRoot()[name]?.toString()
+      return associations.attribute(name, read)
+    }
+    return {
+      ...part,
+      attrs: {
+        ...part.attrs,
+        tabindex: defer('tabindex'),
+        'aria-activedescendant': defer('aria-activedescendant'),
+        'data-empty': defer('data-empty'),
+      },
+    }
+  }
   const context: ContextValue = {
     engine,
     virtualFocus: () => own.virtualFocus ?? false,
@@ -247,6 +296,10 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
         setEntries(registered)
       }
     },
+    registerServer(entry) {
+      rendered.set(entry.value(), entry)
+    },
+    item: (value) => (associations ? serverItem(value) : engine().parts.item(value)),
   }
   onCleanup(() => clearTimeout(timer))
   onSettled(() => {
@@ -290,8 +343,10 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       return (index: number) => items[index]?.value ?? index
     })
     function Bind(): JSX.Element {
-      setList(useVirtualList())
-      onCleanup(() => setList(undefined))
+      if (!isServer) {
+        setList(useVirtualList())
+        onCleanup(() => setList(undefined))
+      }
       return undefined
     }
     function Row(row: { item: VirtualItem }): JSX.Element {
@@ -345,17 +400,19 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
     )
   }
   const Host = dynamic(() => own.as ?? 'div')
-  return (
+  const element = (
     <Host
       ref={(node: HTMLElement) => {
         host = node
         setRef(() => own.ref, node)
       }}
-      {...spread(engine().parts.root, { ...rest })}
+      {...spread(rootPart(), { ...rest })}
     >
       {content()}
     </Host>
   )
+  // eslint-disable-next-line solid/components-return-once -- isServer is fixed for this runtime.
+  return associations ? associations.finish(element) : element
 }
 /** Registers an enabled-only option with the nearest Listbox. Throws without a root. */
 export function ListboxItem<T extends ValidComponent = 'div'>(
@@ -379,11 +436,22 @@ export function ListboxItem<T extends ValidComponent = 'div'>(
     disabled: () => booleanAttribute(own.disabled),
     text: () => own.textValue ?? entry.el?.textContent ?? own.value,
   }
-  onSettled(() => context.register(entry))
+  if (isServer) context.registerServer(entry)
+  // A streamed shell can mark the wrong option active while an earlier one is suspended.
+  // Solid records attributes without writing them during hydration, so read values that
+  // differ from every settled one until then, and the change is written.
+  const [hydrating, setHydrating] = createSignal(isHydrating())
+  onSettled(() => {
+    setHydrating(false)
+    return context.register(entry)
+  })
   const part = () => {
-    const core = context.engine().parts.item(own.value)
+    const core = context.item(own.value)
     return {
       ...core,
+      attrs: hydrating()
+        ? { ...core.attrs, tabindex: undefined, 'data-highlighted': false }
+        : core.attrs,
       on: {
         ...core.on,
         pointerdown(event: PointerEvent) {

@@ -21,7 +21,7 @@ import {
   useContext,
 } from 'solid-js'
 import { spread } from '../spread'
-import { serverAttributes } from './server-attributes'
+import { serverAttributes } from '../internal/server-attributes'
 
 /** Percent-based split layout options. */
 export interface ResizableProps
@@ -119,7 +119,7 @@ function mountedSizes(sizes: readonly number[] | undefined, count: number) {
 /** Own uncontrolled state, live panel metadata and pointer cancellation. */
 function ResizableRoot(props: ResizableProps): JSX.Element {
   const id = createUniqueId()
-  const server = isServer ? serverAttributes() : undefined
+  const server = isServer ? serverAttributes('resizable') : undefined
   const [internal, setInternal] = createSignal<readonly number[] | undefined>(
     untrack(() => props.defaultSizes)
   )

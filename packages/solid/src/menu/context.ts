@@ -103,8 +103,8 @@ export interface MenuContextValue {
   /** Schedules local close after 200ms with restoration disabled; a later leave replaces the timer. */
   leave(): void
 }
-/** Nearest root or submenu context; undefined outside a provider. */
-export const MenuContext = /* @__PURE__ */ createContext<MenuContextValue>()
+/** Nearest root or submenu context; null outside a provider. */
+export const MenuContext = /* @__PURE__ */ createContext<MenuContextValue | null>(null)
 /**
  * Reads the enclosing menu within the current Solid owner.
  * @param name - Part name included in the missing-provider error.

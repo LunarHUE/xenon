@@ -26,6 +26,7 @@ import { useFieldContext, fieldDescribedBy, fieldLabelledBy } from '../field/con
 import { hiddenStyle } from '../internal/native'
 import { spread } from '../spread'
 import { subscribeFormReset } from '../internal/form-reset'
+import { renderChildren } from '../internal/render-children'
 
 type TagsInputOptions = NativeBooleanAttributes<CoreTagsInputOptions>
 
@@ -317,10 +318,7 @@ function TagsInputRoot(props: TagsInputProps): JSX.Element {
         required={required()}
         invalid={props.invalid || outer?.invalid()}
       >
-        {(() => {
-          const children = props.children
-          return typeof children === 'function' ? children(state) : children
-        })()}
+        {renderChildren(props.children, state)}
         <For each={value()}>
           {(tag) => (
             <input

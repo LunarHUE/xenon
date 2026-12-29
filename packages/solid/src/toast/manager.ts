@@ -1,4 +1,4 @@
-import { createSignal, untrack } from 'solid-js'
+import { createSignal, createUniqueId, getOwner, untrack } from 'solid-js'
 import { isServer } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
 import { toastDuration, toastLimit, visibleToastIds } from '@xenon-ui/core/toast'
@@ -114,7 +114,19 @@ export interface ToastManager<T = unknown> {
   resume: (reason: string) => void
 }
 
-/** Create an isolated manager. No global collection or owner is retained. */
+/**
+ * Prefix for one manager's generated IDs. Solid repeats the server's value during hydration,
+ * but only for owners that carry an ID. Module-level and detached managers get a random one.
+ */
+function idPrefix(): string {
+  const stable = getOwner()?.id == null ? undefined : createUniqueId()
+  return `toast-${stable ?? Math.random().toString(36).slice(2)}`
+}
+
+/**
+ * Create an isolated manager. No global collection or owner is retained. Created in a
+ * component, its generated IDs match between the server markup and the hydrated client.
+ */
 export function createManager<T = unknown>(options: ToastManagerOptions = {}): ToastManager<T> {
   type Snapshot = ToastRecord<T>
   type Entry = {
@@ -131,7 +143,7 @@ export function createManager<T = unknown>(options: ToastManagerOptions = {}): T
   let defaults = { duration: toastDuration(options.duration), limit: toastLimit(options.limit) }
   let entries: Entry[] = []
   let serial = 0
-  const prefix = `toast-${Math.random().toString(36).slice(2)}`
+  const prefix = idPrefix()
   let attached = 0
   const reasons = new Set<string>()
   const [trackToasts, setToasts] = createSignal<readonly Snapshot[]>([], { ownedWrite: true })

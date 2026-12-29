@@ -33,6 +33,7 @@ import type { SelectionPopupProps, SelectionPopupSource } from '../internal/sele
 import { spread } from '../spread'
 import { OverlayPortal } from '../internal/overlay-portal'
 import { subscribeFormReset } from '../internal/form-reset'
+import { renderChildren } from '../internal/render-children'
 import { VirtualList, useVirtualList } from '../virtual-list/virtual-list'
 import type { VirtualItem, VirtualOptions, VirtualizerHandle } from '../virtual-list/virtual-list'
 
@@ -154,6 +155,9 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
   const popupInput = untrack(() => props.inputPlacement === 'popup')
   const associations = isServer ? serverAssociations() : undefined
   const [idRevision, setIdRevision] = createSignal(0, { ownedWrite: true })
+  const invalidateIds = () => {
+    if (!isServer) setIdRevision((n) => n + 1)
+  }
   let contentIdRead: (() => string | undefined) | undefined
   const contentId = () => {
     idRevision()
@@ -161,10 +165,10 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
   }
   const registerContentId = (read: () => string | undefined) => {
     contentIdRead = read
-    setIdRevision((value) => value + 1)
+    invalidateIds()
     return () => {
       if (contentIdRead === read) contentIdRead = undefined
-      setIdRevision((value) => value + 1)
+      invalidateIds()
     }
   }
   let listIdRead: (() => string | undefined) | undefined
@@ -174,10 +178,10 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
   }
   const registerListId = (read: () => string | undefined) => {
     listIdRead = read
-    setIdRevision((n) => n + 1)
+    invalidateIds()
     return () => {
       if (listIdRead === read) listIdRead = undefined
-      setIdRevision((n) => n + 1)
+      invalidateIds()
     }
   }
   const optionIds = new Map<string, () => string | undefined>()
@@ -187,10 +191,10 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
   }
   const registerOptionId = (value: string, read: () => string | undefined) => {
     optionIds.set(value, read)
-    setIdRevision((n) => n + 1)
+    invalidateIds()
     return () => {
       if (optionIds.get(value) === read) optionIds.delete(value)
-      setIdRevision((n) => n + 1)
+      invalidateIds()
     }
   }
   const base = untrack(() => props.id) ?? `xenon-combobox-${createUniqueId()}`
@@ -349,7 +353,10 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
     optionId,
     registerOptionId,
     virtual,
-    setVirtual: (binding) => setVirtual(() => binding),
+    setVirtual(binding) {
+      // Only a highlighted option reads this, and events set the highlight.
+      if (!isServer) setVirtual(() => binding)
+    },
     activeMounted() {
       const list = virtual()
       const activeValue = engine().state.activeValue
@@ -563,6 +570,8 @@ function ComboboxContent(props: ComboboxContentProps): JSX.Element {
   const context = useCombobox()
   const positioning = useSelectionPositioner()
   const rest = omit(props as Record<string, unknown>, 'children', 'ref')
+  // Each read of the children getter creates the child components again.
+  const children = createMemo(() => props.children)
   // eslint-disable-next-line solid/reactivity -- Registry retains the live author ID reader.
   onCleanup(context.registerContentId(() => (typeof props.id === 'string' ? props.id : undefined)))
   return (
@@ -587,14 +596,14 @@ function ComboboxContent(props: ComboboxContentProps): JSX.Element {
         setRef(() => props.ref, el)
       }}
     >
-      {props.children === undefined ? (
+      {children() === undefined ? (
         context.popupInput ? (
           <ComboboxViewport />
         ) : (
           <DefaultItems />
         )
       ) : (
-        <CollectionChildren>{props.children}</CollectionChildren>
+        <CollectionChildren>{children()}</CollectionChildren>
       )}
     </div>
   )
@@ -728,7 +737,9 @@ function ComboboxValue(props: ComboboxValueProps): JSX.Element {
 function ComboboxArrow(props: ComponentProps<'div'>): JSX.Element {
   const rest = omit(props, 'ref')
   const positioning = useSelectionPositioner()
-  onCleanup(() => positioning.setArrow(undefined))
+  onCleanup(() => {
+    if (!isServer) positioning.setArrow(undefined)
+  })
   return (
     <div
       {...positioning.arrowProps()}
@@ -759,6 +770,8 @@ export function ComboboxViewport(props: ComboboxViewportProps): JSX.Element {
   if (untrack(() => props.virtual)) return <VirtualViewport {...props} />
   const context = useCombobox()
   const rest = omit(props, 'children', 'virtual', 'renderItem')
+  // Each read of the children getter creates the child components again.
+  const children = createMemo(() => props.children)
   if (context.popupInput)
     // eslint-disable-next-line solid/reactivity -- The registry retains this ID getter for the viewport lifetime.
     onCleanup(context.registerListId(() => (typeof props.id === 'string' ? props.id : undefined)))
@@ -771,12 +784,12 @@ export function ComboboxViewport(props: ComboboxViewportProps): JSX.Element {
       aria-label={context.popupInput ? 'Suggestions' : undefined}
       {...rest}
     >
-      {props.children === undefined ? (
+      {children() === undefined ? (
         context.popupInput ? (
           <DefaultItems />
         ) : undefined
       ) : (
-        <CollectionChildren>{props.children}</CollectionChildren>
+        <CollectionChildren>{children()}</CollectionChildren>
       )}
     </div>
   )
@@ -866,7 +879,7 @@ function CollectionChildren(props: { children: ComboboxCollectionChildren }): JS
   const items = createProjection<Option[]>(() => [...context.engine().state.items], [], {
     key: 'value',
   })
-  return <>{typeof props.children === 'function' ? props.children(items) : props.children}</>
+  return <>{renderChildren<readonly Option[]>(props.children, items)}</>
 }
 
 /** Default option markup shared by Content and Viewport. */

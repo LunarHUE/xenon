@@ -102,3 +102,93 @@ test('toast provider and viewport preserve server markup then accept client noti
     await context.close()
   }
 })
+
+for (const [renderer, url] of [
+  ['string', 'http://127.0.0.1:4174/?toastChildren'],
+  ['stream', 'http://127.0.0.1:4174/?toastChildren&stream'],
+] as const) {
+  test(`JSX children in Title and Description hydrate from ${renderer} markup`, async ({
+    page,
+  }) => {
+    const messages: string[] = []
+    page.on('pageerror', (error) => messages.push(error.message))
+    page.on('console', (message) => {
+      // Firefox reports its own tracking protection for 127.0.0.1 as a page warning.
+      if (message.text().includes('classified as a bounce tracker')) return
+      if (message.type() === 'warning' || message.type() === 'error') messages.push(message.text())
+    })
+    await page.goto(url)
+    await expect(page.locator('#app')).toHaveAttribute('data-hydrated', 'true')
+    await expect(page.locator('#app')).toHaveAttribute('data-preserved', 'true')
+    await expect(page.locator('#app')).toHaveAttribute('data-ids-preserved', 'true')
+    for (const [id, name, description] of [
+      ['element', 'Element title', 'Element description'],
+      ['fragment', 'Fragment title', 'Mixed description'],
+      ['component', 'Component title', 'Component description'],
+    ] as const) {
+      const toast = page.locator(`#${id}`)
+      await expect(toast).toHaveAccessibleName(name)
+      await expect(toast).toHaveAccessibleDescription(description)
+    }
+
+    // An aborted hydration leaves unrelated controls without handlers. The unstyled
+    // viewports cover this one, so reach it by keyboard.
+    const counter = page.locator('#toast-counter')
+    await counter.focus()
+    await page.keyboard.press('Enter')
+    await expect(counter).toHaveText('Count 1')
+    await page.locator('#element').focus()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#element')).toHaveCount(0)
+    expect(messages).toEqual([])
+  })
+}
+
+for (const [renderer, url] of [
+  ['string', 'http://127.0.0.1:4174/?toastGeneratedIds'],
+  ['stream', 'http://127.0.0.1:4174/?toastGeneratedIds&stream'],
+] as const) {
+  test(`generated IDs match the ${renderer} markup after hydration`, async ({ page }) => {
+    const messages: string[] = []
+    page.on('pageerror', (error) => messages.push(error.message))
+    page.on('console', (message) => {
+      // Firefox reports its own tracking protection for 127.0.0.1 as a page warning.
+      if (message.text().includes('classified as a bounce tracker')) return
+      if (message.type() === 'warning' || message.type() === 'error') messages.push(message.text())
+    })
+    await page.goto(url)
+    await expect(page.locator('#app')).toHaveAttribute('data-hydrated', 'true')
+    await expect(page.locator('#app')).toHaveAttribute('data-preserved', 'true')
+    await expect(page.locator('#app')).toHaveAttribute('data-ids-preserved', 'true')
+
+    const rendered = page.locator('[data-toast-content-root]')
+    await expect(rendered).toHaveCount(3)
+    const ids = await rendered.evaluateAll((nodes) => nodes.map((node) => node.id))
+    expect(new Set(ids).size).toBe(3)
+    // The unstyled viewports cover the buttons, so reach them by keyboard.
+    for (const [label, expected] of [
+      ['external', ids.slice(0, 2)],
+      ['local', ids.slice(2)],
+    ] as const) {
+      await page.getByRole('button', { name: `Read ${label} IDs` }).focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByLabel(`${label} IDs`)).toHaveText(expected.join(' '))
+    }
+
+    for (const [index, name, description] of [
+      [0, 'Second', 'Latest notification'],
+      [1, 'First', 'Earlier notification'],
+      [2, 'Welcome', 'Provider manager'],
+    ] as const) {
+      await expect(rendered.nth(index)).toHaveAccessibleName(name)
+      await expect(rendered.nth(index)).toHaveAccessibleDescription(description)
+    }
+    await page.getByRole('button', { name: 'Update external' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(rendered.first()).toHaveAccessibleName('Updated')
+    await rendered.first().focus()
+    await page.keyboard.press('Escape')
+    await expect(rendered).toHaveCount(2)
+    expect(messages).toEqual([])
+  })
+}

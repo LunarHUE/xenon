@@ -1,7 +1,7 @@
 import { command, getCommandGroupHeadingId, getCommandItemId } from '@xenon-ui/core/command'
 import type { CommandItem, CommandOptions } from '@xenon-ui/core/command'
-import type { PartProps } from '@xenon-ui/core'
-import { dynamic } from '@solidjs/web'
+import type { AnyPart, PartProps } from '@xenon-ui/core'
+import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import {
   createContext,
@@ -17,6 +17,8 @@ import {
   useContext,
 } from 'solid-js'
 import type { Accessor } from 'solid-js'
+import { serverAssociations } from '../field/server-associations'
+import type { Association } from '../field/server-associations'
 import { booleanAttribute, setRef } from '../internal/host'
 import { createShortcut } from '../shortcuts/shortcuts'
 import type { ShortcutHandle } from '../shortcuts/shortcuts'
@@ -117,9 +119,16 @@ export interface CommandContextValue {
   select(value: string): void
 }
 
+type Parts = ReturnType<typeof command>['parts']
+
 interface Internal extends CommandContextValue {
   base: string
   engine: Accessor<ReturnType<typeof command>>
+  /**
+   * Read a part whose named attributes depend on the items. Server markup serializes
+   * before later items register, so there those attributes wait for the whole palette.
+   */
+  part<T extends AnyPart>(read: (parts: Parts) => T, ...names: Association[]): T
   register(entry: Entry): () => void
   setInput(el: HTMLInputElement): void
   /** Forget the input if it is still this one. */
@@ -220,11 +229,19 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
     untrack(() => own.defaultPages ?? [])
   )
   const [entries, setEntries] = createSignal<Entry[]>([], { ownedWrite: true })
-  const [loadingCount, setLoadingCount] = createSignal(0, { ownedWrite: true })
+  const [clientLoading, setClientLoading] = createSignal(0, { ownedWrite: true })
   const [root, setRoot] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true })
-  const [virtual, setVirtual] = createSignal<VirtualBinding | undefined>(undefined, {
+  const [clientVirtual, setClientVirtual] = createSignal<VirtualBinding | undefined>(undefined, {
     ownedWrite: true,
   })
+  // Parts rendered later read these on the server, where signals must not be written.
+  let serverLoading = 0
+  let serverVirtual: VirtualBinding | undefined
+  const virtual = () => (isServer ? serverVirtual : clientVirtual())
+  const changeLoading = (change: 1 | -1) => {
+    if (isServer) serverLoading += change
+    else setClientLoading((count) => count + change)
+  }
   let registered: Entry[] = []
   const query = () => own.query ?? internalQuery()
   const pages = () => own.pages ?? internalPages()
@@ -245,11 +262,11 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
     setActive(undefined)
   }
   const fromChildren = () => own.items === undefined
-  const engine = createMemo(() =>
+  const compute = () =>
     command({
       items:
         own.items ??
-        entries().map((entry) => ({
+        (isServer ? registered : entries()).map((entry) => ({
           value: entry.value(),
           keywords: entry.keywords(),
           disabled: entry.disabled(),
@@ -267,7 +284,11 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
       onSelect: (value) => select(value),
       onPopPage: () => popPage(),
     })
-  )
+  const memo = createMemo(compute)
+  // Server memos never update, so the memo there holds the state before any item registered.
+  let snapshot: ReturnType<typeof command> | undefined
+  const engine = () => (isServer && fromChildren() ? (snapshot ??= compute()) : memo())
+  const associations = isServer ? serverAssociations() : undefined
   const popPage = () => {
     const current = untrack(pages)
     if (current.length) setPages(current.slice(0, -1))
@@ -331,6 +352,18 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
   const context: Internal = {
     base,
     engine,
+    part(read, ...names) {
+      const part = read(memo().parts)
+      if (!associations || !fromChildren()) return part
+      type Attrs = Record<string, string | boolean | undefined>
+      const attrs = { ...part.attrs } as Attrs
+      for (const name of names)
+        attrs[name] = associations.attribute(
+          name,
+          () => (read(engine().parts).attrs as Attrs)[name]
+        )
+      return { ...part, attrs }
+    },
     query,
     setQuery,
     pages,
@@ -343,14 +376,25 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
     root,
     setInput: (el) => bridge?.setInput(el),
     releaseInput: (el) => bridge?.releaseInput(el),
-    loading: () => loadingCount() > 0,
+    loading: () => (isServer ? serverLoading : clientLoading()) > 0,
     virtual,
-    setVirtual: (binding) => setVirtual(() => binding),
+    setVirtual(binding) {
+      if (isServer) serverVirtual = binding
+      else setClientVirtual(() => binding)
+    },
     addLoading() {
-      setLoadingCount((count) => count + 1)
-      return () => setLoadingCount((count) => count - 1)
+      changeLoading(1)
+      return () => changeLoading(-1)
     },
     register(entry) {
+      if (isServer) {
+        registered.push(entry)
+        snapshot = undefined
+        return () => {
+          registered.splice(registered.indexOf(entry), 1)
+          snapshot = undefined
+        }
+      }
       registered = [...registered, entry].sort(order)
       setEntries(registered)
       return () => {
@@ -382,8 +426,16 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
       </VisuallyHidden>
     </Context>
   ))
+  const empty = () => (engine().state.empty ? '' : undefined)
+  const rootEmpty = () => {
+    if (!associations || !fromChildren()) return empty()
+    // A custom host may inspect its props, so it gets no marker and hydration fills this in.
+    return typeof (own.as ?? 'div') === 'string'
+      ? associations.attribute('data-empty', empty)
+      : undefined
+  }
   const Host = dynamic(() => own.as ?? 'div')
-  return (
+  const element = (
     <Host
       ref={(el: HTMLElement) => {
         setRoot(el)
@@ -391,12 +443,14 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
       }}
       data-part="root"
       data-page={pages().at(-1)}
-      data-empty={engine().state.empty ? '' : undefined}
+      data-empty={rootEmpty()}
       {...rest}
     >
       {content()}
     </Host>
   )
+  // eslint-disable-next-line solid/components-return-once -- isServer is fixed for this runtime.
+  return isServer ? associations!.finish(element) : element
 }
 
 /** Inside Command.Dialog, the open shortcut also closes it while the palette has focus. */
@@ -427,8 +481,8 @@ export function CommandInput(props: CommandInputProps): JSX.Element {
     const active = context.activeValue()
     return !list || active === undefined || list.handle.isRendered(list.index(active))
   }
-  const part = (): PartProps<'input'> => {
-    const core = context.engine().parts.input
+  const part = (parts: Parts): PartProps<'input'> => {
+    const core = parts.input
     return {
       ...core,
       attrs: {
@@ -449,7 +503,7 @@ export function CommandInput(props: CommandInputProps): JSX.Element {
   }
   return (
     <input
-      {...spread(part(), rest)}
+      {...spread(context.part(part, 'aria-activedescendant'), rest)}
       ref={(el) => {
         element = el
         context.setInput(el)
@@ -505,11 +559,14 @@ export function CommandList(props: CommandListProps): JSX.Element {
   })
   return (
     <div
-      {...spread(context.engine().parts.list, {
-        'aria-label': 'Commands',
-        'aria-busy': context.loading() ? 'true' : undefined,
-        ...rest,
-      })}
+      {...spread(
+        context.part((parts) => parts.list, 'data-empty'),
+        {
+          'aria-label': 'Commands',
+          'aria-busy': context.loading() ? 'true' : undefined,
+          ...rest,
+        }
+      )}
     >
       {children()}
     </div>
@@ -634,7 +691,16 @@ export function CommandGroup(props: CommandGroupProps): JSX.Element {
   const value = () => props.value ?? generated
   const rest = omit(props, 'value', 'children')
   const children = createMemo(() => <GroupContext value={value}>{props.children}</GroupContext>)
-  return <div {...spread(context.engine().parts.group(value()), rest)}>{children()}</div>
+  return (
+    <div
+      {...spread(
+        context.part((parts) => parts.group(value()), 'hidden'),
+        rest
+      )}
+    >
+      {children()}
+    </div>
+  )
 }
 
 /** Native div props for a group's visible name. */
@@ -692,6 +758,7 @@ export function CommandItem(props: CommandItemProps): JSX.Element {
     group: () => group?.(),
     onSelect: (value, event) => props.onSelect?.(value, event),
   }
+  if (isServer) onCleanup(context.register(entry))
   onSettled(() => context.register(entry))
   const binding = untrack(() => props.shortcut)
   const shortcut = binding
@@ -701,12 +768,21 @@ export function CommandItem(props: CommandItemProps): JSX.Element {
         enabled: () => !booleanAttribute(props.disabled),
       })
     : undefined
+  const part = () =>
+    context.part(
+      (parts) => parts.item(props.value),
+      'hidden',
+      'aria-selected',
+      'aria-disabled',
+      'data-active',
+      'data-disabled'
+    )
   const children = createMemo(() => (
     <ItemContext value={shortcut ?? null}>{props.children}</ItemContext>
   ))
   return (
     <div
-      {...spread(context.engine().parts.item(props.value), {
+      {...spread(part(), {
         'aria-keyshortcuts': shortcut?.ariaKeyshortcuts(),
         ...rest,
       })}
@@ -746,7 +822,15 @@ export type CommandEmptyProps = ComponentProps<'div'>
 /** Shown while nothing matches the query. */
 export function CommandEmpty(props: CommandEmptyProps): JSX.Element {
   const context = useInternal('Command.Empty')
-  return <div data-part="empty" {...spread(context.engine().parts.empty, { ...props })} />
+  return (
+    <div
+      data-part="empty"
+      {...spread(
+        context.part((parts) => parts.empty, 'hidden', 'data-empty'),
+        { ...props }
+      )}
+    />
+  )
 }
 
 /** Native div props plus optional determinate progress. */
