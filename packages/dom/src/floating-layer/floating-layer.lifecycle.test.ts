@@ -158,3 +158,51 @@ test('an accepted outside-focus request never restores focus while exiting', () 
   s.controller.update({ ...s.options, open: false, active: false })
   expect(document.activeElement).toBe(document.body)
 })
+
+/** jsdom does not lay out elements, so nothing would count as focusable. */
+function layOutElements() {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+    { width: 10, height: 10 },
+  ] as unknown as DOMRectList)
+}
+
+test.each([
+  ['the first tab stop', false],
+  ['its initialFocus', true],
+])('reopening a nonmodal layer during its exit focuses %s', (_, explicit) => {
+  layOutElements()
+  const second = document.createElement('input')
+  const m = setup()
+  m.content.append(second)
+  const next = { ...m.options, initialFocus: explicit ? second : undefined }
+  m.controller.update({ ...next, open: false })
+  m.outside.focus()
+  m.controller.update(next)
+  expect(document.activeElement).toBe(explicit ? second : m.inside)
+
+  // Only the reopening places focus. Later updates leave it where the user put it.
+  m.outside.focus()
+  m.controller.update({ ...next })
+  expect(document.activeElement).toBe(m.outside)
+})
+
+test('a layer reopened during its exit waits for positioning to place focus', () => {
+  layOutElements()
+  const m = setup()
+  const next = { ...m.options, initialFocus: undefined }
+  m.controller.update({ ...next, open: false })
+  m.outside.focus()
+  m.controller.update({ ...next, positioned: false })
+  expect(document.activeElement).toBe(m.outside)
+  m.controller.update(next)
+  expect(document.activeElement).toBe(m.inside)
+})
+
+test('initialFocus=false leaves focus alone when a layer reopens during its exit', () => {
+  layOutElements()
+  const m = setup()
+  m.controller.update({ ...m.options, open: false })
+  m.outside.focus()
+  m.controller.update(m.options)
+  expect(document.activeElement).toBe(m.outside)
+})

@@ -87,7 +87,7 @@ interface Own extends Omit<PopoverOptions, 'ids' | 'status'> {
   closeOnFocusOutside?: boolean
   /** Deferred outside-focus hook; wrapper preventDefault vetoes dismissal. Only runs for eligible nonmodal focus changes. */
   onFocusOutside?: FloatingLayerOptions['onFocusOutside']
-  /** Focus target inside content, or false to skip initial placement. Applied when the positioned session first creates its focus scope. */
+  /** Focus target inside content, or false to skip initial placement. Applied on each opening, including a nonmodal reopening during exit. */
   initialFocus?: HTMLElement | false
   /** Preferred focus return target. Unusable targets fall back to active trigger, opener, then ancestor openers; deliberate outside focus is preserved. */
   finalFocus?: HTMLElement

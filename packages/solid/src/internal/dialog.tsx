@@ -83,7 +83,7 @@ interface Own extends Omit<DialogOptions, 'ids' | 'status'> {
   closeOnOutside?: boolean
   /** Focus target for each new native session; false skips scope placement, not native browser focus. Alerts otherwise prefer Cancel. */
   initialFocus?: HTMLElement | false
-  /** Preferred eligible focus target when the session ends; updates affect the current session. Otherwise restoration uses captured openers. */
+  /** Preferred eligible focus target when the session ends; updates affect the current session. Otherwise focus returns to the Trigger that opened the dialog, or to the element focused when it opened. */
   finalFocus?: HTMLElement
   /** Cancelable layer Escape callback; preventDefault vetoes dismissal. Not called for native cancel or when Escape dismissal is disabled. */
   onEscapeKeyDown?: (event: KeyboardEvent) => void
@@ -184,7 +184,9 @@ interface Context {
   result(): DialogResult
   /** Request different visibility, storing only uncontrolled state before notifying the author. */
   change(open: boolean): void
-  /** Current opener for default focus restoration. */
+  /** Trigger that requested this opening; undefined when the author opened the root directly. */
+  invoker(): HTMLElement | undefined
+  /** Selected or first registered trigger, focused on close when no opener is eligible. */
   trigger(): HTMLElement | undefined
   /** Register a detached or descendant trigger for this root lifetime. */
   registerTrigger(entry: TriggerEntry): () => void
@@ -290,6 +292,13 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
   const [selected, setSelected] = createSignal<TriggerEntry | undefined>(undefined, {
     ownedWrite: true,
   })
+  let invoker: TriggerEntry | undefined
+  const [request, setRequest] = createSignal({}, { ownedWrite: true })
+  /** Attribute this opening request to a trigger; a fresh token also reports repeated requests. */
+  const claim = (entry: TriggerEntry) => {
+    invoker = entry
+    setRequest({})
+  }
   const [payload, setPayload] = createSignal<unknown | undefined>(undefined, { ownedWrite: true })
   const activeEntry = () => {
     revision()
@@ -324,6 +333,14 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
     own.onOpenChange?.(next)
   }
   const life = createPresence({ open, forceMount: () => own.forceMount ?? false })
+  // Forget the invoker once its session ends, or when the author vetoes its request,
+  // so a later programmatic opening restores focus to its own opener.
+  createEffect(
+    () => ({ closed: !open() && life.status() === 'exited', request: request() }),
+    ({ closed }) => {
+      if (closed) invoker = undefined
+    }
+  )
   const compute = () => {
     return config.compute({
       ids: {
@@ -353,6 +370,10 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
     own,
     result,
     change,
+    invoker: () => {
+      request()
+      return invoker?.element
+    },
     trigger,
     registerTrigger(entry) {
       triggers.push(entry)
@@ -360,11 +381,13 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
       return () => {
         triggers = triggers.filter((candidate) => candidate !== entry)
         if (untrack(selected) === entry) setSelected(undefined)
+        if (invoker === entry) invoker = undefined
         if (!isServer) setRevision(++version)
       }
     },
     activate(entry) {
       select(entry, entry.payload())
+      claim(entry)
       change(true)
     },
     activeTrigger: (entry) => activeEntry() === entry,
@@ -403,6 +426,7 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
               : untrack(activeEntry)
           if (command.type === 'open' && command.triggerId !== undefined && !entry) return
           select(entry, command.type === 'payload' ? command.payload : entry?.payload())
+          if (command.type === 'open' && command.triggerId !== undefined && entry) claim(entry)
           change(true)
         },
       })
@@ -672,7 +696,8 @@ function DialogHost(
       closeOnOutside: context.kind === 'alert' ? false : context.own.closeOnOutside,
       initialFocus:
         context.own.initialFocus ?? (context.kind === 'alert' ? context.cancel() : undefined),
-      finalFocus: context.own.finalFocus ?? context.trigger(),
+      finalFocus: context.own.finalFocus ?? context.invoker(),
+      fallbackFocus: context.trigger(),
       onOpenChange: context.change,
       onEscapeKeyDown: context.own.onEscapeKeyDown,
       onPointerOutside: context.own.onPointerOutside,
