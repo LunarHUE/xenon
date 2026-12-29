@@ -49,13 +49,14 @@ export function renderDialogs() {
   return generateHydrationScript() + renderToString(() => <Dialogs />)
 }
 
-/** Render an open overlay with a detached trigger, through the string or stream renderer. */
+/** Render an open or closed overlay with a detached trigger, through the string or stream renderer. */
 export async function renderDetachedTrigger(
   family: DetachedTriggerFamily,
   before: boolean,
-  stream: boolean
+  stream: boolean,
+  closed: boolean
 ) {
-  const view = () => <DetachedTriggerFixture family={family} before={before} />
+  const view = () => <DetachedTriggerFixture family={family} before={before} closed={closed} />
   return generateHydrationScript() + (stream ? await renderToStream(view) : renderToString(view))
 }
 

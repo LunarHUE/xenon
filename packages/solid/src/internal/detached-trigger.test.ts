@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { appendServerHtml, loadHydrationFixture } from '../../vitest-hydration'
-import type { CaseProps } from './detached-trigger-fixture'
+import type { CaseProps, Composition } from './detached-trigger-fixture'
 
 type Fixture = typeof import('./detached-trigger-fixture')
 
@@ -13,6 +13,15 @@ const families = [
   'Menu',
   'Tooltip',
 ] as const
+
+const compositions: Composition[] = [
+  'element',
+  'call',
+  'conditional',
+  'show',
+  'loading',
+  'suspended',
+]
 
 let server: Fixture
 let createClient: () => Fixture
@@ -77,6 +86,83 @@ describe.each(families)('%s', (family) => {
         for (const html of [server.renderToString(render), await server.renderToStream(render)]) {
           expect(html, placement).not.toContain('xenon-field-')
           expect(state(parse(html)), placement).toEqual(attributes)
+        }
+      }
+      expect(diagnostics).toEqual([])
+    }
+  )
+
+  test.each(compositions)(
+    'SSR never exposes a marker or drops an author reference (%s)',
+    async (composition) => {
+      for (const placement of ['inline', 'before', 'after', 'inside', 'nested'] as const) {
+        for (const visibility of ['closed', 'defaultOpen'] as const) {
+          const own = visibility === 'closed' ? { ...closed, 'data-state': 'closed' } : expected
+          const cases = [
+            [{}, own],
+            [{ controls: 'mine' }, { ...own, 'aria-controls': 'mine' }],
+            [
+              { bare: true },
+              {
+                ...own,
+                'aria-describedby': own['aria-describedby'].replace(/^help ?/, '') || null,
+              },
+            ],
+          ] as const
+          for (const [author, attributes] of cases) {
+            const render = view({ family, placement, visibility, composition, ...author })
+            const pages = [await server.renderToStream(render)]
+            // Only the stream renderer waits for suspended content.
+            if (composition !== 'suspended') pages.push(server.renderToString(render))
+            for (const html of pages) {
+              const label = JSON.stringify({ placement, visibility, author })
+              expect(html, label).not.toContain('xenon-field-')
+              const root = document.body.appendChild(document.createElement('div'))
+              appendServerHtml(root, server.generateHydrationScript() + html)
+              expect(state(root), label).toEqual(attributes)
+              root.remove()
+              Reflect.deleteProperty(globalThis, '_$HY')
+            }
+          }
+        }
+      }
+      expect(diagnostics).toEqual([])
+    }
+  )
+
+  test.each(compositions)(
+    'hydration keeps the author references of a closed trigger (%s)',
+    async (composition) => {
+      for (const placement of ['before', 'after'] as const) {
+        for (const controls of [undefined, 'mine']) {
+          const props: CaseProps = {
+            family,
+            placement,
+            visibility: 'closed',
+            composition,
+            controls,
+          }
+          const attributes = {
+            ...closed,
+            'data-state': 'closed',
+            'aria-controls': controls ?? closed['aria-controls'],
+          }
+          const root = document.body.appendChild(document.createElement('div'))
+          const html = await server.renderToStream(view(props))
+          appendServerHtml(root, server.generateHydrationScript() + html)
+          expect(state(root), placement).toEqual(attributes)
+          const trigger = root.querySelector('#trigger')
+          const client = createClient()
+          dispose = client.hydrate(() => client.DetachedTrigger(props), root)
+          client.flush()
+          await new Promise((resolve) => setTimeout(resolve, 5))
+          expect(root.querySelector('#trigger'), placement).toBe(trigger)
+          expect(state(root), placement).toEqual(attributes)
+          expect(root.innerHTML, placement).not.toContain('xenon-field-')
+          dispose()
+          dispose = undefined
+          root.remove()
+          Reflect.deleteProperty(globalThis, '_$HY')
         }
       }
       expect(diagnostics).toEqual([])
