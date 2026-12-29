@@ -86,6 +86,7 @@ export function mountScrollArea(options: FixtureOptions = {}) {
   return {
     container,
     ...view,
+    dispose,
     viewport: () => view.getByRole('region', { name: 'Scrollable articles' }),
     resizeContent: (width: number, height: number) => {
       setContentSize({ width, height })
