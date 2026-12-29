@@ -33,6 +33,12 @@ export interface FocusScopeOptions {
    * opener fallbacks may replace targets belonging to disposed parents.
    */
   finalFocus?: HTMLElement
+  /**
+   * Whether this scope is logically closed but registered until its exit
+   * finishes, defaulting to false. When its region can no longer take the focus
+   * it owned, ancestor scopes leave that focus alone until disposal restores it.
+   */
+  exiting?: boolean
 }
 
 /** Registration lifetime; mutation methods become no-ops after disposal. */
@@ -263,25 +269,29 @@ function createManager(document: Document): Manager {
   const onMove = (event: Event) => {
     moving = event.type === 'blur' && (event as FocusEvent).relatedTarget !== null
   }
-  /** Recovers lost focus in the newest owning region without crossing a newer containing trap. */
+  /** Newest connected scope that owned focus, without crossing a newer containing trap. */
+  const owner = (attempted?: Set<Scope>) => {
+    const trapIndex = scopes.findLastIndex((scope) => scope.options.contain !== false)
+    return scopes.findLast(
+      (scope, index) =>
+        index >= trapIndex &&
+        !attempted?.has(scope) &&
+        scope.hadFocus &&
+        scope.container.isConnected
+    )
+  }
+  /** Recovers lost focus in the newest owning region, then its ancestors unless it is exiting. */
   const recoverLost = () => {
     const attempted = new Set<Scope>()
     while (true) {
-      const trapIndex = scopes.findLastIndex((scope) => scope.options.contain !== false)
-      const scope = scopes.findLast(
-        (scope, index) =>
-          index >= trapIndex &&
-          !attempted.has(scope) &&
-          scope.hadFocus &&
-          scope.container.isConnected
-      )
+      const scope = owner(attempted)
       if (!scope) return
       const active = activeElement(document)
       if (contains(scope, active, scopes) && usable(active, document)) return
       // Focus callbacks can register scopes or intentionally focus another region.
       attempted.add(scope)
       recover(scope)
-      if (usable(activeElement(document), document)) return
+      if (scope.options.exiting || usable(activeElement(document), document)) return
     }
   }
   const observer = new document.defaultView!.MutationObserver(() => {
@@ -368,8 +378,11 @@ function createManager(document: Document): Manager {
     reconcile() {
       const scope = top()
       const active = activeElement(document)
-      if (scope?.hadFocus && (!usable(active, document) || !contains(scope, active, scopes)))
-        recover(scope)
+      const lost = !usable(active, document)
+      if (!scope?.hadFocus || (!lost && contains(scope, active, scopes))) return
+      // Disposing the exiting owner restores this focus to its own target.
+      if (lost && owner()?.options.exiting) return
+      recover(scope)
     },
     recover,
     destroy() {
