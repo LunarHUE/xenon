@@ -579,10 +579,15 @@ export function PopoverPositioner(props: PopoverPositionerProps): JSX.Element {
 export function HoverPositioner(props: PopoverPositionerProps): JSX.Element {
   return createPositionerView(props, false)
 }
+/** Internal tooltip host; a hover surface that never stops an outside press from reaching the overlay beneath. */
+export function HintPositioner(props: PopoverPositionerProps): JSX.Element {
+  return createPositionerView(props, false, true)
+}
 /** Share hosting and geometry while keeping logical Tab routing a per-family policy. */
 function createPositionerView(
   props: PopoverPositionerProps,
-  logicalTabOrder: boolean
+  logicalTabOrder: boolean,
+  passOutsidePointer = false
 ): JSX.Element {
   const context = usePopover('Popover.Positioner')
   const rest = omit(
@@ -663,6 +668,7 @@ function createPositionerView(
           restoreFocus: context.own.restoreFocus,
           closeOnEscape: context.own.closeOnEscape,
           closeOnOutside: context.own.closeOnOutside,
+          passOutsidePointer,
           closeOnFocusOutside: context.own.closeOnFocusOutside,
           logicalTabOrder,
           onEscapeKeyDown: context.own.onEscapeKeyDown,
