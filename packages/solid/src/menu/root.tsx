@@ -232,6 +232,7 @@ export function createMenu<Payload>(
     },
     layer,
     setLayer,
+    siblingTriggers: () => parent?.siblingTriggers() ?? [],
     beforeChange(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

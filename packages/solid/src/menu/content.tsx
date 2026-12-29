@@ -166,7 +166,7 @@ export function MenuPositioner(props: MenuPositionerProps): JSX.Element {
         content: context.content(),
         parent: context.parent?.layer(),
         trigger: context.trigger(),
-        branches: context.triggerElements(),
+        branches: [...context.triggerElements(), ...context.siblingTriggers()],
         open: context.open(),
         active: context.open() || context.life.status() === 'exiting',
         positioned: positioning.state().positioned,

@@ -71,12 +71,16 @@ matching release must land outside the same top layer during the same open
 session. Presses beginning inside, releases ending inside, right clicks, middle
 clicks, and Control-clicks do not dismiss. A top layer using `ignore` blocks
 outside dismissal of the layers below it without blocking native pointer events.
+A layer using `pass` neither closes nor blocks: the press goes to the layers below
+unless it lands on the passing layer's own element. Opening or closing it leaves a
+gesture in progress alone, and the layer below it still counts as topmost. Tooltip
+uses `pass`. Escape still goes to it first.
 Keyboard-generated clicks have no matching pointer sequence and are left alone.
 
 A layer can opt in to right clicks with `onContextMenuOutside`. The top layer
 receives it when a `contextmenu` event lands outside its content, branches, and
 logical children. Parent layers that opt in too count as inside, so a right click on
-a menu leaves its open submenu alone. It runs during capture, so the old menu closes before the target
+a menu leaves its open submenu alone. A `pass` layer on top does not block it. It runs during capture, so the old menu closes before the target
 opens a new one, and it does not cancel the native event. ContextMenu uses it.
 Popovers, dropdown menus, and dialogs keep the default and stay open.
 

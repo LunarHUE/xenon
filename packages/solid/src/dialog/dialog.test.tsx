@@ -244,6 +244,38 @@ test('viewport background dismisses while inner surface pointer gestures stay in
   expect(getByRole('dialog')).toHaveAttribute('open')
 })
 
+test('only a non-modal viewport lets pointers through, and author styles override it', () => {
+  const [modal, setModal] = createSignal(false)
+  const [style, setStyle] = createSignal<string | Record<string, string> | undefined>(undefined)
+  const { getByRole } = render(() => (
+    <Dialog defaultOpen modal={modal()}>
+      <Dialog.Viewport style={style()}>
+        <Dialog.Content aria-label="Notice" style={style()} />
+      </Dialog.Viewport>
+    </Dialog>
+  ))
+  flush()
+  const pointerEvents = () => {
+    const host = getByRole('dialog')
+    return [host, host.firstElementChild as HTMLElement].map((el) => el.style.pointerEvents)
+  }
+  for (const authored of [undefined, 'color: red', { color: 'red' }]) {
+    setStyle(authored)
+    setModal(false)
+    flush()
+    expect(pointerEvents()).toEqual(['none', 'auto'])
+    setModal(true)
+    flush()
+    expect(pointerEvents()).toEqual(['', ''])
+  }
+  setModal(false)
+  for (const authored of ['pointer-events: all', { 'pointer-events': 'all' }]) {
+    setStyle(authored)
+    flush()
+    expect(pointerEvents()).toEqual(['all', 'all'])
+  }
+})
+
 test('force mounted viewport stays hidden and opens its retained native host', () => {
   const view = render(() => (
     <Dialog forceMount>

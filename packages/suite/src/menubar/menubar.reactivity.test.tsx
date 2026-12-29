@@ -239,7 +239,7 @@ describe('menubar reactive state', () => {
 
     edit.click()
     await settle()
-    expect(changes.at(-1)).toBe('edit')
+    expect(changes).toEqual(['edit'])
     expect(file).toHaveAttribute('aria-expanded', 'true')
     expect(edit).toHaveAttribute('aria-expanded', 'false')
     expect(view.queryAllByRole('menu')).toHaveLength(1)
@@ -352,7 +352,7 @@ describe('menubar reactive state', () => {
     expect(second.getByRole('menuitem', { name: 'Edit' })).toHaveAttribute('tabindex', '0')
     expect(second.queryAllByRole('menu')).toHaveLength(1)
     expect(second.getByRole('menuitem', { name: 'Save' })).toBeTruthy()
-    expect(secondChanges).toEqual(['file', null, 'edit'])
+    expect(secondChanges).toEqual(['file', 'edit'])
   })
 
   test('each top-level menu reports its own open-change transitions across a bar switch', async () => {
