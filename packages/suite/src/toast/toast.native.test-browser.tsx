@@ -433,3 +433,41 @@ test.each(
     expect(action).toHaveFocus()
   }
 )
+
+test('a Dialog without controls keeps initial focus off notifications, and closing it from one releases their focus hold', async () => {
+  const toast = Toast.createManager()
+  const [open, setOpen] = createSignal(false)
+  const m = mount(() => (
+    <Toast.Provider manager={toast} duration={0}>
+      <button onClick={() => setOpen(true)}>Open details</button>
+      <Stack label="Focus notifications" />
+      <Dialog.Root open={open()} onOpenChange={setOpen}>
+        <Dialog.Portal>
+          <Dialog.Content>
+            <Dialog.Title>Details</Dialog.Title>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </Toast.Provider>
+  ))
+  const id = toast.add({ title: 'Focus hold' })
+  await settle()
+  const node = m.getByTestId(`toast-${id}`)
+  const opener = m.getByRole('button', { name: 'Open details' })
+  opener.focus()
+  await userEvent.keyboard('{Enter}')
+  await settle()
+  const dialog = m.getByRole('dialog', { name: 'Details' })
+  expect(dialog).toContainElement(node)
+  expect(dialog).toContainElement(document.activeElement as HTMLElement)
+  expect(node).not.toContainElement(document.activeElement as HTMLElement)
+
+  within(node).getByRole('button', { name: 'Close' }).focus()
+  await settle()
+  expect(node).toHaveAttribute('data-paused')
+  setOpen(false)
+  await settle()
+  expect(m.queryByRole('dialog')).toBeNull()
+  expect(opener).toHaveFocus()
+  expect(node).not.toHaveAttribute('data-paused')
+})

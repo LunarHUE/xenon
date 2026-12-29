@@ -10,7 +10,7 @@ import {
   untrack,
   useContext,
 } from 'solid-js'
-import { subscribeModalContent } from '@xenon-ui/dom/modal'
+import { getModals, subscribeModalContent } from '@xenon-ui/dom/modal'
 import { OverlayPortalMountContext } from '../internal/overlay-portal'
 
 /** Destination policy for the notification renderer. */
@@ -68,14 +68,22 @@ export function ToastPortal(props: ToastPortalProps): JSX.Element {
       // The immediate subscription callback supplies the active modal before mounting.
       let currentModal: HTMLElement | undefined
       unsubscribe = subscribeModalContent(documentOwner, (value) => {
+        const previous = currentModal
         currentModal = value
         setModal(value)
-        // A closing Dialog restores focus right after this callback. Waiting for the
-        // effect would leave a toast control inside the closed Dialog, unfocusable.
         if (!untrack(host)) return
+        // Opening waits for the effect, so the Dialog picks its initial focus before
+        // toast controls arrive. Leaving a closed modal cannot wait: focus returns
+        // right after this callback, and may return to a control in this host.
+        if (!previous || getModals(documentOwner).some((entry) => entry.element.contains(previous)))
+          return
         const target =
           untrack(() => props.container ?? value ?? inherited?.()) ?? documentOwner.body
-        if (target.ownerDocument === documentOwner) move(element, target)
+        if (target.ownerDocument !== documentOwner || element.parentElement === target) return
+        // Some browsers send no focusout for a focused node that moves in the DOM.
+        const active = documentOwner.activeElement
+        if (element.contains(active)) (active as HTMLElement).blur()
+        move(element, target)
       })
       move(element, props.container ?? currentModal ?? inherited?.() ?? documentOwner.body)
       setHost(element)
