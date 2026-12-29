@@ -673,6 +673,9 @@ function DialogHost(
     const [ready, setReady] = createSignal(false, { ownedWrite: true })
     onSettled(() => {
       setReady(true)
+      // Ending the session moves focus, which runs app handlers that may write
+      // signals. Solid rejects those writes inside onCleanup, so end it here.
+      return () => controller?.dispose()
     })
     createEffect(
       () => ({ element: ready() ? element() : undefined, options: options() }),
@@ -689,7 +692,6 @@ function DialogHost(
         } else controller?.update(value.options)
       }
     )
-    onCleanup(() => controller?.dispose())
     onSettled(() => {
       if (!import.meta.env.DEV) return
       const el = element()
