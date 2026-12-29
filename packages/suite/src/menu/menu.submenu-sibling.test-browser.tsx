@@ -256,3 +256,22 @@ test('pressing a sibling inside a shadow root closes only the submenu menu.point
   expect(menu('File actions')).toBeVisible()
   expect(entries()).toEqual(['Export:false'])
 })
+
+test('a sibling pressed right after a hovered trigger is clicked keeps the submenu closed menu.pointer.21', async () => {
+  const { item, menu } = await openExport({ family: 'menu', portaled: false })
+  await userEvent.keyboard('{Escape}')
+  await settle()
+  expect(menu('Export formats')).toBeNull()
+  log.mockClear()
+  // The hover's 150ms open delay is still running when the click opens the submenu.
+  item('Export').dispatchEvent(
+    new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' })
+  )
+  item('Export').click()
+  await settle(50)
+  expect(menu('Export formats')).toBeVisible()
+  tap(item('Details', 'menuitemcheckbox'))
+  await settle()
+  expect(menu('Export formats')).toBeNull()
+  expect(entries()).toEqual(['Export:true', 'Export:false'])
+})
