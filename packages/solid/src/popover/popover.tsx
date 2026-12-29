@@ -38,6 +38,7 @@ import { OverlayPortal } from '../internal/overlay-portal'
 import { FloatingViewport } from '../internal/floating-viewport'
 import type { FloatingViewportProps } from '../internal/floating-viewport'
 import { renderChildren } from '../internal/render-children'
+import { onTeardown } from '../internal/teardown'
 
 /** A handle connecting detached triggers to one mounted popover root. */
 export type PopoverHandle<Payload = unknown> = OverlayHandle<Payload, Context>
@@ -681,7 +682,7 @@ function createPositionerView(
         setShown(controller?.isShown() ?? false)
       }
     )
-    onCleanup(() => controller?.dispose())
+    onTeardown(() => controller?.dispose())
     /** Combines baseline and author styles, giving controlled visibility/pointer-events final precedence. */
     const wrapperStyle = () => {
       const baseline = {
