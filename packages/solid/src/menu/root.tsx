@@ -228,6 +228,7 @@ function createMenu<Payload>(props: MenuProps<Payload>, parent?: MenuContextValu
     },
     layer,
     setLayer,
+    siblingTriggers: () => parent?.siblingTriggers() ?? [],
     beforeChange(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
