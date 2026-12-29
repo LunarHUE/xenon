@@ -34,7 +34,8 @@ export interface DialogControllerOptions {
   /**
    * Focus-scope placement for each new session; see {@link registerFocusScope}.
    * False skips scope placement, but does not suppress focus performed by native
-   * show/showModal. Updates do not reapply it until a new session begins.
+   * show/showModal. Reopening a nonmodal session before its exit finishes places
+   * focus again; other updates do not reapply it until a new session begins.
    */
   initialFocus?: HTMLElement | false
   /**
@@ -69,7 +70,8 @@ export interface DialogController {
   /**
    * Replaces all options and synchronously reconciles active/native state.
    * Active sessions update dismissal settings; modality changes recreate them.
-   * Initial focus is session-only, while final focus uses the latest options.
+   * Initial focus applies to new sessions and to nonmodal sessions reopened
+   * during exit, while final focus uses the latest options.
    * Does nothing after disposal.
    */
   update(options: DialogControllerOptions): void
@@ -200,6 +202,15 @@ export function createDialogController(
       return undefined
     },
   })
+  /** Starts a focus scope for the current session, which places initial focus. */
+  const startScope = (initialFocus: HTMLElement | false | undefined) => {
+    scope?.dispose()
+    scope = registerFocusScope(options.content ?? element, {
+      contain: sessionModal,
+      initialFocus,
+      restoreFocus: false,
+    })
+  }
   /** Captures opener/ancestry before showing, then acquires modal, dismissal, and focus registrations. */
   const activate = () => {
     const entries = stack()
@@ -234,11 +245,7 @@ export function createDialogController(
     }
     if (sessionModal) modal = registerModal(element, { content: options.content ?? element })
     layer = registerLayer(options.content ?? element, layerOptions())
-    scope = registerFocusScope(options.content ?? element, {
-      contain: sessionModal,
-      initialFocus,
-      restoreFocus: false,
-    })
+    startScope(initialFocus)
   }
   /** Releases session registrations and native presentation before resolving conditional opener restoration. */
   const deactivate = () => {
@@ -313,6 +320,7 @@ export function createDialogController(
   const controller: DialogController = {
     update(next) {
       if (disposed) return
+      const reopened = next.open && !options.open
       options = next
       if (options.active) {
         if (
@@ -324,6 +332,8 @@ export function createDialogController(
         else {
           layer?.update(layerOptions())
           show()
+          // A trap keeps focus inside through exit, but a nonmodal session can lose it to the trigger.
+          if (reopened && !sessionModal) startScope(options.initialFocus)
         }
         modal?.setExiting(!options.open)
       } else deactivate()
