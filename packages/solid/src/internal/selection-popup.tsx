@@ -86,10 +86,11 @@ export function SelectionPopup(props: SelectionPopupProps): JSX.Element {
   /** Keep the input or trigger focused, including when Empty sits beside Content. */
   function keepSelectionFocus(event: MouseEvent & { currentTarget: HTMLElement }) {
     if (event.defaultPrevented || event.button !== 0) return
-    // Allow native focus and caret placement on controls inside the popup.
+    // Allow native focus and caret placement on controls inside the popup. A negative
+    // tabindex or contenteditable="false" does not make an element a control.
     const target = event.target as Element | null
     const control = target?.closest(
-      'input, textarea, button, select, a[href], label, summary, [contenteditable], [tabindex]'
+      'input, textarea, button, select, a[href], label, summary, [contenteditable]:not([contenteditable="false" i]), [tabindex]:not([tabindex^="-"])'
     )
     if (
       control &&
