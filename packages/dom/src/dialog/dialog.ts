@@ -325,6 +325,7 @@ export function createDialogController(
           layer?.update(layerOptions())
           show()
         }
+        modal?.setExiting(!options.open)
       } else deactivate()
     },
     dispose() {

@@ -158,7 +158,7 @@ interface Bridge {
   releaseInput(el: HTMLInputElement): void
   selected(event: CommandSelectEvent, pagesChanged: boolean): void
   openShortcut?: string
-  close(): void
+  toggle(): void
 }
 const BridgeContext = /* @__PURE__ */ createContext<Bridge | null>(null)
 
@@ -457,13 +457,13 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
   return isServer ? associations!.finish(element) : element
 }
 
-/** Inside Command.Dialog, the open shortcut also closes it while the palette has focus. */
+/** Inside Command.Dialog, the open shortcut also toggles it while the palette has focus. */
 function CloseShortcut(props: { binding: string }): JSX.Element {
   const bridge = useContext(BridgeContext)!
   const context = useInternal('Command.Dialog')
   createShortcut(
     untrack(() => props.binding),
-    () => bridge.close(),
+    () => bridge.toggle(),
     {
       scope: context.root,
     }
