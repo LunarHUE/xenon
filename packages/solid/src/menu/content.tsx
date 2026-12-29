@@ -23,6 +23,7 @@ import type { Positioner, PositionerOptions } from '../positioning'
 import { onTeardown } from '../internal/teardown'
 import { spread } from '../spread'
 import { useMenu } from './context'
+import type { MenuContextValue } from './context'
 import { FloatingViewport } from '../internal/floating-viewport'
 import type { FloatingViewportProps } from '../internal/floating-viewport'
 
@@ -44,6 +45,33 @@ const PositionContext = /* @__PURE__ */ createContext<
   Positioner & { setArrow(element: HTMLElement | undefined): void }
 >()
 /**
+ * Whether an element holds the target of a finished focus or pointer event.
+ * Dismissal runs after dispatch, when events from a shadow tree have lost their
+ * target, so this reads focus or the pointer position from the element's own root.
+ */
+function holdsTarget(element: HTMLElement | undefined, event: FocusEvent | PointerEvent): boolean {
+  if (!element) return false
+  const root = element.getRootNode() as Document | ShadowRoot
+  const target =
+    'clientX' in event ? root.elementFromPoint?.(event.clientX, event.clientY) : root.activeElement
+  return !!target && element.contains(target)
+}
+/**
+ * Close this submenu and any others below the nearest ancestor holding the target.
+ * A submenu whose own trigger is the target stays open. Returns false, closing
+ * nothing, when the target is outside every ancestor.
+ */
+function closeToAncestor(context: MenuContextValue, event: FocusEvent | PointerEvent): boolean {
+  let owner = context.parent
+  while (owner && !holdsTarget(owner.content(), event)) owner = owner.parent
+  if (!owner) return false
+  for (let menu = context; menu !== owner; menu = menu.parent!) {
+    if (menu !== context && holdsTarget(menu.trigger(), event)) break
+    menu.change(false)
+  }
+  return true
+}
+/**
  * Renders a fixed-position manual-popover wrapper while menu presence requires it.
  *
  * @remarks
@@ -55,11 +83,12 @@ const PositionContext = /* @__PURE__ */ createContext<
  * requested edge or content fallback; final focus targets its trigger according
  * to the menu's current restoration policy.
  *
- * Escape requests closure of this menu. Other layer dismissals close the entire
- * menu chain without restoring focus. Native presentation and positioning remain
- * active during exit. Physical unmount disposes the layer; replacing the wrapper
- * ref disposes its previous controller. Closed force-mounted wrappers remain
- * rendered without an active native layer.
+ * Escape requests closure of this menu. Focus or a press that leaves a submenu for
+ * an ancestor menu closes only the submenus below that ancestor. Other layer
+ * dismissals close the entire menu chain without restoring focus. Native
+ * presentation and positioning remain active during exit. Physical unmount disposes
+ * the layer; replacing the wrapper ref disposes its previous controller. Closed
+ * force-mounted wrappers remain rendered without an active native layer.
  * Children initialize on first presence and retain their logical owners across
  * popup closure, preserving uncontrolled item state. Closed lazy wrappers are
  * detached from the document. Child owner cleanup runs on author removal or
@@ -159,6 +188,13 @@ export function MenuPositioner(props: MenuPositionerProps): JSX.Element {
     )
     let controller: ReturnType<typeof createFloatingLayer> | undefined
     let attached: HTMLElement | undefined
+    /** Keep ancestors open when the interaction that left this submenu landed inside one of them. */
+    const dismissOutside = (event: {
+      originalEvent: FocusEvent | PointerEvent
+      preventDefault(): void
+    }) => {
+      if (closeToAncestor(context, event.originalEvent)) event.preventDefault()
+    }
     const hosting = () => ({
       present: context.life.present(),
       element: element(),
@@ -174,6 +210,8 @@ export function MenuPositioner(props: MenuPositionerProps): JSX.Element {
         finalFocus: context.trigger(),
         restoreFocus: context.restore(),
         closeOnContextMenuOutside: context.contextMenu,
+        onPointerOutside: dismissOutside,
+        onFocusOutside: dismissOutside,
         onDismiss(reason: string) {
           if (reason === 'escape') context.change(false)
           else context.closeAll(false)

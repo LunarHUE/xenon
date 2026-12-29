@@ -70,6 +70,26 @@ test('example popover edits its note and remains within a narrow viewport', asyn
   await expect(page.locator('#popover .readout')).toContainText('Bring a pencil.')
 })
 
+test.describe('leaving an open submenu', () => {
+  test.use({ hasTouch: true })
+  for (const input of ['hover', 'tap'] as const)
+    test(`${input} on a parent item closes only the submenu`, async ({ page }) => {
+      await page.getByRole('button', { name: 'Project actions' }).click()
+      const details = page.getByRole('menuitemcheckbox', { name: 'Show details' })
+      await expect(details).toHaveAttribute('aria-checked', 'true')
+      const trigger = page.getByRole('menuitem', { name: 'Export', exact: true })
+      await trigger.click()
+      const nested = page.getByRole('menuitem', { name: 'PDF document' })
+      await expect(nested).toBeFocused()
+      await details[input]()
+      await expect(nested).toBeHidden()
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+      await expect(details).toBeVisible()
+      await expect(details).toHaveAttribute('aria-checked', input === 'tap' ? 'false' : 'true')
+      if (input === 'hover') await expect(details).toBeFocused()
+    })
+})
+
 test('example menu retains choices and exports through the keyboard submenu', async ({ page }) => {
   const trigger = page.getByRole('button', { name: 'Project actions', exact: true })
   await trigger.click()
