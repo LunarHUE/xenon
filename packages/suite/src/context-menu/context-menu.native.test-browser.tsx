@@ -350,3 +350,116 @@ test('right-clicking the open surface keeps the submenu layer and leaves outside
   expect(events[1]!.target).toBe(outside)
   expect(events[1]!.prevented).toBe(false)
 })
+
+/** Two independent roots, a shared root with two regions, and blank page around them. */
+function Regions(props: { onChange: (change: string) => void }) {
+  const box = (left: number, top: number): JSX.CSSProperties => ({
+    position: 'fixed',
+    left: `${left}px`,
+    top: `${top}px`,
+    width: '150px',
+    height: '80px',
+  })
+  const popup = (name: string) => (
+    <ContextMenu.Portal>
+      <ContextMenu.Positioner>
+        <ContextMenu.Content aria-label={`${name} actions`} style={surface}>
+          <ContextMenu.Item>{name} item</ContextMenu.Item>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>{name} more</ContextMenu.SubTrigger>
+            <ContextMenu.Portal>
+              <ContextMenu.Positioner>
+                <ContextMenu.Content aria-label={`${name} submenu`} style={surface}>
+                  <ContextMenu.Item>{name} nested</ContextMenu.Item>
+                </ContextMenu.Content>
+              </ContextMenu.Positioner>
+            </ContextMenu.Portal>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu.Positioner>
+    </ContextMenu.Portal>
+  )
+  return (
+    <>
+      <ContextMenu onOpenChange={(open) => props.onChange(`A:${open}`)}>
+        <ContextMenu.Trigger style={box(10, 10)}>Region A</ContextMenu.Trigger>
+        {popup('A')}
+      </ContextMenu>
+      <ContextMenu onOpenChange={(open) => props.onChange(`B:${open}`)}>
+        <ContextMenu.Trigger style={box(10, 250)}>Region B</ContextMenu.Trigger>
+        {popup('B')}
+      </ContextMenu>
+      <ContextMenu onOpenChange={(open) => props.onChange(`S:${open}`)}>
+        <ContextMenu.Trigger style={box(10, 400)}>Shared 1</ContextMenu.Trigger>
+        <ContextMenu.Trigger style={box(200, 400)}>Shared 2</ContextMenu.Trigger>
+        {popup('S')}
+      </ContextMenu>
+      <div style={box(200, 250)}>Blank</div>
+    </>
+  )
+}
+
+test('context-menu.pointer.12: right-clicking a second region closes the first menu and opens the second', async () => {
+  const changes: string[] = []
+  const query = mount(() => <Regions onChange={(change) => changes.push(change)} />)
+
+  await userEvent.click(query.getByText('Region A'), { button: 'right' })
+  await settle()
+  expect(query.getByRole('menu', { name: 'A actions' })).toHaveFocus()
+
+  await userEvent.click(query.getByText('Region B'), { button: 'right' })
+  await settle()
+  expect(query.queryByRole('menu', { name: 'A actions' })).toBeNull()
+  expect(query.getByRole('menu', { name: 'B actions' })).toHaveFocus()
+  expect(changes).toEqual(['A:true', 'A:false', 'B:true'])
+
+  await userEvent.click(query.getByText('Region A'), { button: 'right' })
+  await settle()
+  expect(query.queryByRole('menu', { name: 'B actions' })).toBeNull()
+  expect(query.getByRole('menu', { name: 'A actions' })).toHaveFocus()
+})
+
+test('right-clicking a second region closes the first menu together with its open submenu', async () => {
+  const changes: string[] = []
+  const query = mount(() => <Regions onChange={(change) => changes.push(change)} />)
+  await userEvent.click(query.getByText('Region A'), { button: 'right' })
+  await settle()
+  await userEvent.keyboard('{ArrowUp}{ArrowRight}')
+  await settle()
+  expect(query.getByRole('menu', { name: 'A submenu' })).toBeVisible()
+
+  await userEvent.click(query.getByText('Region B'), { button: 'right' })
+  await settle()
+  expect(query.getAllByRole('menu')).toEqual([query.getByRole('menu', { name: 'B actions' })])
+  expect(changes).toEqual(['A:true', 'A:false', 'B:true'])
+})
+
+test('context-menu.dismissal.3: right-clicking the menu keeps it open and right-clicking the page closes it', async () => {
+  const changes: string[] = []
+  const query = mount(() => <Regions onChange={(change) => changes.push(change)} />)
+  await userEvent.click(query.getByText('Region A'), { button: 'right' })
+  await settle()
+
+  await userEvent.click(query.getByRole('menuitem', { name: 'A item' }), { button: 'right' })
+  await settle()
+  expect(query.getByRole('menu', { name: 'A actions' })).toBeVisible()
+
+  const events = recordContextMenus()
+  await userEvent.click(query.getByText('Blank'), { button: 'right' })
+  await settle()
+  expect(query.queryByRole('menu')).toBeNull()
+  expect(events.map((event) => event.prevented)).toEqual([false])
+  expect(changes).toEqual(['A:true', 'A:false'])
+})
+
+test('right-clicking another region of the same root keeps its menu open', async () => {
+  const changes: string[] = []
+  const query = mount(() => <Regions onChange={(change) => changes.push(change)} />)
+  await userEvent.click(query.getByText('Shared 1'), { button: 'right' })
+  await settle()
+  await userEvent.click(query.getByText('Shared 2'), { button: 'right' })
+  await settle()
+  expect(query.getByRole('menu', { name: 'S actions' })).toHaveFocus()
+  expect(query.getByText('Shared 2')).toHaveAttribute('data-state', 'open')
+  expect(changes).toEqual(['S:true'])
+})
