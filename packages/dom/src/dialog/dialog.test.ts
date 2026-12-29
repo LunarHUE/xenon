@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
+import { createFloatingLayer } from '../floating-layer'
 import { createDialogController, type DialogController } from './dialog'
 
 const controllers: DialogController[] = []
@@ -203,4 +204,72 @@ test('initialFocus=false leaves focus alone when a nonmodal dialog reopens durin
   trigger.focus()
   controller.update({ ...options, modal: false })
   expect(document.activeElement).toBe(trigger)
+})
+
+/** Opens a floating layer from its own trigger and focuses the action inside it. */
+function floating(parent: Element = document.body) {
+  const trigger = document.createElement('button')
+  const wrapper = document.createElement('div')
+  const action = document.createElement('button')
+  wrapper.append(action)
+  parent.append(trigger, wrapper)
+  // jsdom has no layout, which tabbable needs to consider an element visible.
+  for (const button of [trigger, action])
+    button.getClientRects = () => [new DOMRect(0, 0, 1, 1)] as unknown as DOMRectList
+  const layer = createFloatingLayer(wrapper, {
+    content: wrapper,
+    trigger,
+    open: true,
+    active: true,
+    positioned: true,
+    initialFocus: action,
+    onDismiss: vi.fn(),
+  })
+  action.focus()
+  return {
+    trigger,
+    action,
+    close(remove = true) {
+      layer.dispose()
+      if (remove) wrapper.remove()
+    },
+  }
+}
+
+test.each([true, false])(
+  'returns focus to the trigger of a floating layer that closed around the opener (removed: %s)',
+  (remove) => {
+    const popup = floating()
+    const { controller, element } = setup()
+    element.tabIndex = -1
+    element.focus()
+    popup.close(remove)
+    controller.dispose()
+    expect(document.activeElement).toBe(popup.trigger)
+  }
+)
+
+test('returns focus to the opener while its floating layer is still open', () => {
+  const popup = floating()
+  const { controller, element } = setup()
+  element.tabIndex = -1
+  element.focus()
+  controller.dispose()
+  expect(document.activeElement).toBe(popup.action)
+  popup.close()
+})
+
+test('follows a closed ancestor dialog to the trigger of its closed floating layer', () => {
+  const popup = floating()
+  const first = setup()
+  first.element.tabIndex = -1
+  first.element.focus()
+  const second = setup()
+  second.element.tabIndex = -1
+  second.element.focus()
+  popup.close()
+  first.controller.dispose()
+  first.element.remove()
+  second.controller.dispose()
+  expect(document.activeElement).toBe(popup.trigger)
 })

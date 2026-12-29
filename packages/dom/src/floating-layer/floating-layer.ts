@@ -157,6 +157,29 @@ function contains(root: Element, target: Element | null): boolean {
   }
   return false
 }
+/**
+ * Remember the floating session around an opener, so focus can still return near
+ * it after that session ends and removes the opener.
+ *
+ * @param opener - Element focused before another overlay opens, while its session is active.
+ * @returns A resolver to call when that overlay closes. It gives the opener while
+ * usable and outside ended sessions, otherwise the nearest session's return target.
+ */
+export function captureFloatingOpener(
+  opener: Element | null
+): (usable: (element: Element | null | undefined) => boolean) => Element | null | undefined {
+  const origin =
+    opener &&
+    sessions.get(opener.ownerDocument)?.findLast((entry) => contains(entry.wrapper, opener))
+  return (usable) => {
+    let target: Element | null | undefined = opener
+    for (let session = origin; session; session = session.parent) {
+      if (!usable(target) || (session.disposed && contains(session.wrapper, target ?? null)))
+        target = usable(session.returnFocus) ? session.returnFocus : session.opener
+    }
+    return target
+  }
+}
 
 /**
  * Combine manual native popover hosting with dismissal, focus, and optional modality.
