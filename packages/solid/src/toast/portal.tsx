@@ -70,6 +70,12 @@ export function ToastPortal(props: ToastPortalProps): JSX.Element {
       unsubscribe = subscribeModalContent(documentOwner, (value) => {
         currentModal = value
         setModal(value)
+        // A closing Dialog restores focus right after this callback. Waiting for the
+        // effect would leave a toast control inside the closed Dialog, unfocusable.
+        if (!untrack(host)) return
+        const target =
+          untrack(() => props.container ?? value ?? inherited?.()) ?? documentOwner.body
+        if (target.ownerDocument === documentOwner) move(element, target)
       })
       move(element, props.container ?? currentModal ?? inherited?.() ?? documentOwner.body)
       setHost(element)
