@@ -136,8 +136,11 @@ function TooltipRoot<T extends ValidComponent = 'div', Payload = unknown>(
   const provider = useTooltipProvider(),
     group = provider?.group ?? createTooltipGroup(),
     identity = {}
-  const [internal, setInternal] = createSignal(untrack(() => props.defaultOpen) ?? false)
-  const [instant, setInstant] = createSignal(false)
+  // Apps may return focus to the trigger from onCleanup, which opens the tooltip there.
+  const [internal, setInternal] = createSignal(untrack(() => props.defaultOpen) ?? false, {
+    ownedWrite: true,
+  })
+  const [instant, setInstant] = createSignal(false, { ownedWrite: true })
   let rootElement: HTMLElement | undefined
   const requestedOpen = () => props.open ?? internal()
   const open = () => !booleanAttribute(props.disabled) && requestedOpen()
@@ -293,22 +296,25 @@ export function TooltipTrigger<T extends ValidComponent = 'button', Payload = un
   const register = (value: PopupContext) => {
     const release = value.registerTrigger(entry)
     if (entry.element && !untrack(value.trigger)) value.setTrigger(entry.element)
-    // A handle trigger's release runs as the cleanup of an effect callback, so
-    // read the popup's state once here instead of tracking it.
-    return () =>
-      untrack(() => {
-        if (!isServer && value.activeTrigger(entry)) {
-          context()?.intent.cancel()
-          value.change(false)
-        }
-        release()
-      })
+    return () => untrack(release)
   }
+  // This runs in effect cleanups, so read the popup's state once instead of tracking it.
+  const close = (value: PopupContext) =>
+    untrack(() => {
+      if (!value.activeTrigger(entry)) return
+      context()?.intent.cancel()
+      value.change(false)
+    })
   if (!handle) {
     if (inherited?.popup) onCleanup(register(inherited.popup))
     onSettled(() => {
       const value = popup()
       if (entry.element && value && !untrack(value.trigger)) value.setTrigger(entry.element)
+      // Closing runs onOpenChange, which may write app signals. Solid 2.0.5+ rejects
+      // those writes in onCleanup but allows them here. This also runs before release.
+      return () => {
+        if (value) close(value)
+      }
     })
   }
   const rest = omit(
@@ -394,7 +400,18 @@ export function TooltipTrigger<T extends ValidComponent = 'button', Payload = un
       {own.children}
     </Host>
   )
-  return handle ? renderDetachedTrigger(popup, register, view) : view()
+  if (!handle) return view()
+  return renderDetachedTrigger(
+    popup,
+    (value) => {
+      const release = register(value)
+      return () => {
+        if (!isServer) close(value)
+        release()
+      }
+    },
+    view
+  )
 }
 /** Positions the tooltip while allowing pointer input through a non-hoverable surface. */
 export function TooltipPositioner(props: TooltipPositionerProps): JSX.Element {
