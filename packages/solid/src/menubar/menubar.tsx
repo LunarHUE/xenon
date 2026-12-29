@@ -132,7 +132,8 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
       if (!isServer) setEntries(registered)
       return () => {
         registered = registered.filter((item) => item !== entry)
-        if (!isServer) setEntries(registered)
+        if (isServer) return
+        setEntries(registered)
         // Removing an uncontrolled open menu ends the session. Otherwise the
         // next arrow movement treats its stale identity as an open popup.
         if (untrack(() => props.value === undefined && internal() === entry.value))

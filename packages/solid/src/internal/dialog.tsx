@@ -24,8 +24,10 @@ import { createPresence } from './presence'
 import { spread } from '../spread'
 import { OverlayPortal, OverlayPortalMountContext } from './overlay-portal'
 import type { OverlayPortalProps } from './overlay-portal'
+import { renderDetachedTrigger } from './detached-trigger'
 import { attachOverlayHandle, createOverlayHandle, getOverlayHandleContext } from './overlay-handle'
 import type { OverlayHandle } from './overlay-handle'
+import { renderChildren } from './render-children'
 
 /** A handle connecting one mounted dialog-family root to detached triggers and commands. */
 export type DialogHandle<Payload = unknown> = OverlayHandle<Payload, Context>
@@ -231,7 +233,8 @@ export function useDialog(name: string): Context {
  * registrations produce no generated references. Content always has a fallback ID.
  * Client registrations invalidate the memo; server reads recompute and defer
  * naming/description attributes through {@link serverAssociations} until rendered
- * descendants have registered. Registry cleanup belongs to each registering part.
+ * descendants have registered. Trigger references to the fallback content ID are
+ * replaced in the same pass. Registry cleanup belongs to each registering part.
  *
  * @param props - Reactive author options and wrapper props; unconsumed props reach the wrapper.
  * @param config - Fixed family kind and core computation used for all parts.
@@ -339,6 +342,12 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
   const memo = createMemo(compute)
   const result = isServer ? compute : memo
   const associations = isServer ? serverAssociations() : undefined
+  // A Trigger serialized before Content registers holds the fallback content ID.
+  associations?.replaceGeneratedId(
+    'aria-controls',
+    untrack(() => id('content')),
+    () => registered('content') ?? id('content')
+  )
   const context: Context = {
     kind,
     own,
@@ -411,12 +420,7 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
   }
   const inner = createMemo(() => (
     <DialogContext value={context}>
-      <ViewportContext value={null}>
-        {(() => {
-          const children = props.children
-          return typeof children === 'function' ? children(state) : children
-        })()}
-      </ViewportContext>
+      <ViewportContext value={null}>{renderChildren(props.children, state)}</ViewportContext>
     </DialogContext>
   ))
   const Host = dynamic(() => own.as ?? 'div')
@@ -461,8 +465,7 @@ export function DialogTrigger<T extends ValidComponent = 'button', Payload = unk
   const generatedId = createUniqueId()
   const own = props as DialogTriggerProps<'button', Payload>
   const entry: TriggerEntry = { id: () => own.id || generatedId, payload: () => props.payload }
-  if (handle) createEffect(context, (root) => root?.registerTrigger(entry))
-  else onCleanup(inherited!.registerTrigger(entry))
+  if (!handle) onCleanup(inherited!.registerTrigger(entry))
   const rest = omit(props as Record<string, unknown>, 'ref', 'id', 'children', 'handle', 'payload')
   const part = (): AnyPart => {
     const root = context()
@@ -476,7 +479,7 @@ export function DialogTrigger<T extends ValidComponent = 'button', Payload = unk
       on: { click: () => context()?.activate(entry) },
     }
   }
-  return (
+  const view = () => (
     <Button
       {...buttonProps(part(), { ...rest })}
       ref={(el: HTMLElement) => {
@@ -487,6 +490,9 @@ export function DialogTrigger<T extends ValidComponent = 'button', Payload = unk
       {(props as { children?: JSX.Element }).children}
     </Button>
   )
+  return handle
+    ? renderDetachedTrigger(context, (root) => root.registerTrigger(entry), view)
+    : view()
 }
 /**
  * Renders a {@link Button} that requests closing the nearest dialog-family root.

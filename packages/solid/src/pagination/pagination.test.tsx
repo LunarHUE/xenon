@@ -77,3 +77,25 @@ test('author cancellation blocks selection and disabled links lose navigation', 
   fireEvent.click(previous)
   expect(author).not.toHaveBeenCalled()
 })
+test('element children construct once and keep their pagination context', () => {
+  let constructions = 0
+  function Controls() {
+    constructions++
+    return (
+      <>
+        <Pagination.Item page={1}>One</Pagination.Item>
+        <Pagination.Next>Next</Pagination.Next>
+      </>
+    )
+  }
+  const { getByRole } = render(() => (
+    <Pagination count={3}>
+      <Controls />
+    </Pagination>
+  ))
+  expect(constructions).toBe(1)
+  fireEvent.click(getByRole('button', { name: 'Next page' }))
+  flush()
+  expect(getByRole('button', { name: 'Page 1' })).not.toHaveAttribute('aria-current')
+  expect(constructions).toBe(1)
+})

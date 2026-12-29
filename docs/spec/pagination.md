@@ -38,6 +38,8 @@ reactive ranges, silent count clamping, author cancellation and disabled links.
 
 The alpha checks pass in jsdom and Chromium/WebKit where applicable. The
 shared SSR fixture in `packages/solid/src/pagination/ssr.test.ts` verifies
-measurement and navigation attributes before client JavaScript. Hydration is
-not covered by that serialization test. Axe excludes color contrast and region
-coverage; these scans do not establish overall accessibility.
+measurement and navigation attributes before client JavaScript.
+`packages/suite/e2e/pagination.spec.ts` hydrates string and streamed markup and
+checks that children are constructed once with no console warnings. Axe excludes
+color contrast and region coverage; these scans do not establish overall
+accessibility.

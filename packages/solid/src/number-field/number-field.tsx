@@ -4,6 +4,7 @@ import {
   type NumberFieldOptions as CoreNumberFieldOptions,
 } from '@xenon-ui/core/number-field'
 import { isServer, type ComponentProps, type JSX } from '@solidjs/web'
+import { createHydratedReference } from '../field/hydrated-reference'
 import { serverAssociations } from '../field/server-associations'
 import {
   createContext,
@@ -251,11 +252,11 @@ export type NumberFieldTriggerProps = ComponentProps<'button'>
 function NumberFieldIncrementTrigger(props: NumberFieldTriggerProps): JSX.Element {
   const context = useNumberField()
   const rest = omit(props as Record<string, unknown>, 'children')
+  const inputId = createHydratedReference(context.id)
   return (
     <button
       {...spread(context.engine().parts.incrementTrigger, {
-        'aria-controls':
-          context.associations?.attribute('aria-controls', context.id) ?? context.id(),
+        'aria-controls': context.associations?.attribute('aria-controls', inputId) ?? inputId(),
         ...rest,
       })}
     >
@@ -267,11 +268,11 @@ function NumberFieldIncrementTrigger(props: NumberFieldTriggerProps): JSX.Elemen
 function NumberFieldDecrementTrigger(props: NumberFieldTriggerProps): JSX.Element {
   const context = useNumberField()
   const rest = omit(props as Record<string, unknown>, 'children')
+  const inputId = createHydratedReference(context.id)
   return (
     <button
       {...spread(context.engine().parts.decrementTrigger, {
-        'aria-controls':
-          context.associations?.attribute('aria-controls', context.id) ?? context.id(),
+        'aria-controls': context.associations?.attribute('aria-controls', inputId) ?? inputId(),
         ...rest,
       })}
     >
@@ -291,8 +292,9 @@ export type NumberFieldLabelProps = ComponentProps<'label'>
 function NumberFieldLabel(props: NumberFieldLabelProps): JSX.Element {
   const context = useNumberField()
   const rest = omit(props as Record<string, unknown>, 'children')
+  const inputId = createHydratedReference(context.id)
   return (
-    <label for={context.associations?.attribute('for', context.id) ?? context.id()} {...rest}>
+    <label for={context.associations?.attribute('for', inputId) ?? inputId()} {...rest}>
       {props.children}
     </label>
   )

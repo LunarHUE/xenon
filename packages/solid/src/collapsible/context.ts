@@ -1,6 +1,8 @@
 import type { AnyPart, PresenceStatus } from '@xenon-ui/core'
 import { createContext, useContext } from 'solid-js'
 
+import type { ClaimPartId } from '../internal/part-id'
+
 /** Reactive disclosure parts and lifecycle services shared with descendant parts. */
 export interface CollapsibleContextValue {
   /** Whether content should render: open, exiting, or force-mounted. */
@@ -13,10 +15,10 @@ export interface CollapsibleContextValue {
   content(): AnyPart
   /** Records the content element for exit-animation observation; no detach callback is provided. */
   contentRef(el: HTMLElement): void
-  /** Sets the shared trigger ID; undefined restores the root-generated fallback. */
-  setTriggerId(id: string | undefined): void
-  /** Sets the shared content ID and trigger aria-controls; undefined restores the generated fallback. */
-  setContentId(id: string | undefined): void
+  /** Keeps the shared trigger ID equal to the author's; undefined restores the root-generated fallback. */
+  claimTriggerId: ClaimPartId
+  /** Keeps the shared content ID and trigger aria-controls equal to the author's; undefined restores the generated fallback. */
+  claimContentId: ClaimPartId
 }
 
 /** Nullable context provided by the root; parts require a matching ancestor. */

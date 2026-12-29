@@ -1,21 +1,14 @@
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
-import { dynamic } from '@solidjs/web'
+import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import {
-  Show,
-  createEffect,
-  createMemo,
-  createSignal,
-  createUniqueId,
-  omit,
-  onSettled,
-  untrack,
-} from 'solid-js'
+import { Show, createEffect, createMemo, createUniqueId, omit, onSettled, untrack } from 'solid-js'
 
 import { AccordionItemContext, useAccordion, useAccordionItem } from './context'
 import type { AccordionEntry, AccordionItemContextValue } from './context'
+import { serverAssociations } from '../field/server-associations'
 import { disclosureTrigger } from '../internal/disclosure-trigger'
+import { createPartId } from '../internal/part-id'
 import { createPresence, measure } from '../internal/presence'
 import { spread } from '../spread'
 
@@ -41,7 +34,7 @@ interface PartOwn {
 type PartProps = PartOwn & {
   /** Rendered host used for native trigger classification. */
   as?: ValidComponent
-  /** Author ID; effects update the shared association, while undefined restores its fallback. */
+  /** Author ID shared with the partner part; undefined restores the generated fallback. */
   id?: string
 }
 
@@ -55,7 +48,7 @@ export type AccordionItemProps<T extends ValidComponent = 'div'> = Omit<
     as?: T
   }
 
-/** Polymorphic trigger props; an author ID updates the panel naming association on the client. */
+/** Polymorphic trigger props; an author ID also names the panel. */
 export type AccordionTriggerProps<T extends ValidComponent = 'button'> = Omit<
   ComponentProps<T>,
   Exclude<keyof PartOwn, 'ref'> | 'as'
@@ -65,7 +58,7 @@ export type AccordionTriggerProps<T extends ValidComponent = 'button'> = Omit<
     as?: T
   }
 
-/** Polymorphic panel props; an author ID updates trigger aria-controls on the client. */
+/** Polymorphic panel props; an author ID also becomes trigger aria-controls. */
 export type AccordionPanelProps<T extends ValidComponent = 'div'> = Omit<
   ComponentProps<T>,
   Exclude<keyof PartOwn, 'ref'> | 'as'
@@ -97,8 +90,13 @@ export function AccordionItem<T extends ValidComponent = 'div'>(
   const context = useAccordion('Accordion.Item')
 
   const base = createUniqueId()
-  const [triggerId, setTriggerId] = createSignal(`${base}-trigger`)
-  const [panelId, setPanelId] = createSignal(`${base}-panel`)
+  const associations = isServer ? serverAssociations() : undefined
+  const [triggerId, claimTriggerId] = createPartId(`${base}-trigger`, (generated, id) =>
+    associations?.replaceGeneratedId('aria-labelledby', generated, id)
+  )
+  const [panelId, claimPanelId] = createPartId(`${base}-panel`, (generated, id) =>
+    associations?.replaceGeneratedId('aria-controls', generated, id)
+  )
 
   const entry: AccordionEntry = {
     value: untrack(() => own.value),
@@ -106,8 +104,8 @@ export function AccordionItem<T extends ValidComponent = 'div'>(
     disabled: () => booleanAttribute(own.disabled),
     status: () => life.status(),
     ids: () => ({ trigger: triggerId(), content: panelId() }),
-    setTriggerId: (id) => setTriggerId(id ?? `${base}-trigger`),
-    setPanelId: (id) => setPanelId(id ?? `${base}-panel`),
+    claimTriggerId,
+    claimPanelId,
   }
 
   const life = createPresence({
@@ -137,7 +135,7 @@ export function AccordionItem<T extends ValidComponent = 'div'>(
   ))
 
   const Host = dynamic(() => (own.as ?? 'div') as ValidComponent)
-  return (
+  const element = (
     <Host
       ref={(node: HTMLElement) => setRef(() => own.ref, node)}
       {...spread(context.item(entry), { ...rest })}
@@ -145,6 +143,8 @@ export function AccordionItem<T extends ValidComponent = 'div'>(
       {inner()}
     </Host>
   )
+  // eslint-disable-next-line solid/components-return-once -- server-only finalization; the environment never changes while mounted
+  return associations ? associations.finish(element) : element
 }
 
 /**
@@ -161,12 +161,7 @@ export function AccordionTrigger<T extends ValidComponent = 'button'>(
   const rest = omit(props as Record<string, unknown>, 'as', 'ref')
   const context = useAccordionItem('Accordion.Trigger')
 
-  createEffect(
-    () => own.id,
-    (id) => {
-      context.entry.setTriggerId(id)
-    }
-  )
+  context.entry.claimTriggerId(() => own.id)
 
   const ref = (node: HTMLElement) => {
     context.entry.el = node
@@ -206,12 +201,7 @@ export function AccordionPanel<T extends ValidComponent = 'div'>(
     setRef(() => own.ref, node)
   }
 
-  createEffect(
-    () => own.id,
-    (id) => {
-      context.entry.setPanelId(id)
-    }
-  )
+  context.entry.claimPanelId(() => own.id)
 
   createEffect(
     () => context.status(),

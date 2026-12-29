@@ -2,7 +2,7 @@ import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
 import type { CollapsibleOptions } from '@xenon-ui/core'
 import { collapsible } from '@xenon-ui/core'
-import { dynamic } from '@solidjs/web'
+import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import {
   Show,
@@ -16,7 +16,9 @@ import {
 
 import { CollapsibleContext, useCollapsible } from './context'
 import type { CollapsibleContextValue } from './context'
+import { serverAssociations } from '../field/server-associations'
 import { disclosureTrigger } from '../internal/disclosure-trigger'
+import { createPartId } from '../internal/part-id'
 import { createPresence, measure } from '../internal/presence'
 import { spread } from '../spread'
 
@@ -105,8 +107,11 @@ function CollapsibleRoot<T extends ValidComponent = 'div'>(
 
   const base = createUniqueId()
   const [internal, setInternal] = createSignal(untrack(() => own.defaultOpen ?? false))
-  const [triggerId, setTriggerId] = createSignal(`${base}-trigger`)
-  const [contentId, setContentId] = createSignal(`${base}-panel`)
+  const associations = isServer ? serverAssociations() : undefined
+  const [triggerId, claimTriggerId] = createPartId(`${base}-trigger`)
+  const [contentId, claimContentId] = createPartId(`${base}-panel`, (generated, id) =>
+    associations?.replaceGeneratedId('aria-controls', generated, id)
+  )
 
   const controlled = () => own.open !== undefined
   const open = () => own.open ?? internal()
@@ -120,7 +125,7 @@ function CollapsibleRoot<T extends ValidComponent = 'div'>(
     own.onOpenChange?.(next)
   }
 
-  const result = createMemo(() =>
+  const compute = () =>
     collapsible({
       ids: { trigger: triggerId(), content: contentId() },
       open: open(),
@@ -129,7 +134,9 @@ function CollapsibleRoot<T extends ValidComponent = 'div'>(
       disabled: booleanAttribute(own.disabled),
       onOpenChange: change,
     })
-  )
+  const memo = createMemo(compute)
+  // Server memos never rerun, so read through to include IDs claimed since.
+  const result = isServer ? compute : memo
 
   const context: CollapsibleContextValue = {
     present: life.present,
@@ -137,8 +144,8 @@ function CollapsibleRoot<T extends ValidComponent = 'div'>(
     trigger: () => result().parts.trigger,
     content: () => result().parts.content,
     contentRef: life.ref,
-    setTriggerId: (id) => setTriggerId(id ?? `${base}-trigger`),
-    setContentId: (id) => setContentId(id ?? `${base}-panel`),
+    claimTriggerId,
+    claimContentId,
   }
 
   const inner = createMemo(() => (
@@ -148,7 +155,7 @@ function CollapsibleRoot<T extends ValidComponent = 'div'>(
   ))
 
   const Host = dynamic(() => (own.as ?? 'div') as ValidComponent)
-  return (
+  const element = (
     <Host
       ref={(node: HTMLElement) => setRef(() => own.ref, node)}
       {...spread(result().parts.root, { ...rest })}
@@ -156,6 +163,8 @@ function CollapsibleRoot<T extends ValidComponent = 'div'>(
       {inner()}
     </Host>
   )
+  // eslint-disable-next-line solid/components-return-once -- server-only finalization; the environment never changes while mounted
+  return associations ? associations.finish(element) : element
 }
 
 /**
@@ -166,9 +175,9 @@ function CollapsibleRoot<T extends ValidComponent = 'div'>(
  * including custom components, receive generic button semantics and Enter/Space
  * activation from {@link disclosureTrigger}. Author handlers run first and can
  * cancel the core toggle; they are not separately suppressed while disabled.
- * The core blocks disabled toggles. Author IDs synchronize into context in an
- * effect, while the rendered ID immediately uses the supplied value. ID changes
- * have no cleanup that restores a prior part's registration.
+ * The core blocks disabled toggles. Author IDs reach the context during server
+ * rendering and in a client effect, while the rendered ID immediately uses the
+ * supplied value. ID changes have no cleanup that restores a prior part's claim.
  */
 export function CollapsibleTrigger<T extends ValidComponent = 'button'>(
   props: CollapsibleTriggerProps<T>
@@ -177,12 +186,7 @@ export function CollapsibleTrigger<T extends ValidComponent = 'button'>(
   const rest = omit(props as Record<string, unknown>, 'as', 'ref', 'id')
   const context = useCollapsible('Collapsible.Trigger')
 
-  createEffect(
-    () => own.id,
-    (id) => {
-      context.setTriggerId(id)
-    }
-  )
+  context.claimTriggerId(() => own.id)
 
   const Host = dynamic(() => (own.as ?? 'button') as ValidComponent)
   return (
@@ -203,8 +207,8 @@ export function CollapsibleTrigger<T extends ValidComponent = 'button'>(
  * Requires a Collapsible root. Content has no implicit role or accessible label.
  * Closed force-mounted content is hidden after exit; exiting content is inert.
  * The ref records the element for presence before invoking the author ref.
- * An effect synchronizes an author ID into trigger aria-controls; unmounting this
- * part does not restore a previous ID.
+ * Trigger aria-controls follows an author ID, in server markup and through a client
+ * effect; unmounting this part does not restore a previous ID.
  *
  * Phase changes write --collapsible-panel-height and --collapsible-panel-width:
  * entering/exiting use scroll dimensions in pixels, entered uses auto, and exited
@@ -225,12 +229,7 @@ export function CollapsibleContent<T extends ValidComponent = 'div'>(
     setRef(() => own.ref, node)
   }
 
-  createEffect(
-    () => own.id,
-    (id) => {
-      context.setContentId(id)
-    }
-  )
+  context.claimContentId(() => own.id)
 
   createEffect(
     () => context.status(),

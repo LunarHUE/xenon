@@ -242,4 +242,9 @@ The properties are getters. Read them inside JSX or an effect, where Solid
 tracks them. Destructuring `state` reads each value once, and the copy never
 updates.
 
+Declare `state` as a plain parameter. A function with no required parameters,
+such as `() => ...` or `(...args) => ...`, renders as content and never
+receives `state`. Solid's `<Loading>` returns one, so you can pass it to a
+root directly.
+
 </Section>
