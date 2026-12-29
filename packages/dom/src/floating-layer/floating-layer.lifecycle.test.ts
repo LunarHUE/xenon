@@ -119,3 +119,42 @@ test('fallback disposal restores exact hosting attributes and cannot be reopened
   expect(s.wrapper.style.getPropertyPriority('display')).toBe('important')
   expect(s.wrapper.isConnected).toBe(true)
 })
+
+/** Adds a return target, and the layout boxes jsdom lacks so that it counts as focusable. */
+function setupTrigger() {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+    { width: 10, height: 10 },
+  ] as unknown as DOMRectList)
+  const trigger = document.createElement('button')
+  document.body.append(trigger)
+  return { trigger, ...setup({ trigger }) }
+}
+
+test.each(['focus', 'pointer press'] as const)(
+  'a refused outside-focus request restores focus after a %s returns inside',
+  (path) => {
+    const { trigger, ...s } = setupTrigger()
+    s.outside.focus()
+    vi.runAllTimers()
+    expect(s.onDismiss).toHaveBeenCalledExactlyOnceWith('focus-outside')
+    if (path === 'focus') s.inside.focus()
+    else {
+      // WebKit drops focus to the body when a button is pressed.
+      s.inside.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }))
+      s.outside.blur()
+    }
+    s.controller.update({ ...s.options, open: false, active: false })
+    expect(document.activeElement).toBe(trigger)
+  }
+)
+
+test('an accepted outside-focus request never restores focus while exiting', () => {
+  const s = setupTrigger()
+  s.outside.focus()
+  vi.runAllTimers()
+  s.controller.update({ ...s.options, open: false })
+  s.inside.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }))
+  s.outside.blur()
+  s.controller.update({ ...s.options, open: false, active: false })
+  expect(document.activeElement).toBe(document.body)
+})
