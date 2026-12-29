@@ -19,6 +19,12 @@ export interface ModalRegistration {
    */
   registerBranch(element: Element): () => void
   /**
+   * Mark this modal as logically closed while its exit animation runs, or as open
+   * again. Isolation, scroll locking and stack order stay until disposal; only
+   * {@link getModals} reports the difference. Does nothing after disposal.
+   */
+  setExiting(exiting: boolean): void
+  /**
    * Idempotently remove this modal and reconcile the next newest entry. Restore
    * saved attributes where isolation ends and release scroll locking when no entry needs it.
    */
@@ -38,6 +44,8 @@ interface Entry {
   branches: Map<Element, number>
   /** Whether this entry contributes a document scroll-lock request. */
   lockScroll: boolean
+  /** Logically closed, but registered until its exit finishes. */
+  exiting: boolean
 }
 
 /** Original attribute strings to restore when a subtree leaves isolation. */
@@ -95,6 +103,36 @@ function publishContent(document: Document): boolean {
 /** Host of the newest registered modal in the document, or undefined when none is open. */
 export function getTopModal(document: Document): HTMLElement | undefined {
   return states.get(document)?.entries.at(-1)?.element
+}
+
+/** Registered modals in the document, oldest first, including those still exiting. */
+export function getModals(
+  document: Document
+): readonly { readonly element: HTMLElement; readonly exiting: boolean }[] {
+  return states.get(document)?.entries ?? []
+}
+
+/** Stack-change listeners, kept apart from states so they outlive an empty stack. */
+const stackListeners = new WeakMap<Document, Set<() => void>>()
+
+function notifyStack(document: Document) {
+  for (const listener of [...(stackListeners.get(document) ?? [])]) listener()
+}
+
+/**
+ * Call the listener synchronously whenever {@link getModals} changes: a modal
+ * registers, is disposed, starts exiting or reopens. Returns an idempotent unsubscribe.
+ */
+export function subscribeModals(document: Document, listener: () => void): () => void {
+  let listeners = stackListeners.get(document)
+  if (!listeners) stackListeners.set(document, (listeners = new Set()))
+  const own = () => listener()
+  listeners.add(own)
+  return () => {
+    listeners.delete(own)
+    if (!listeners.size && stackListeners.get(document) === listeners)
+      stackListeners.delete(document)
+  }
 }
 
 /**
@@ -314,9 +352,11 @@ export function registerModal(element: HTMLElement, options: ModalOptions = {}):
     content,
     branches: new Map(),
     lockScroll: options.lockScroll !== false,
+    exiting: false,
   }
   current.entries.push(entry)
   reconcile(current)
+  notifyStack(document)
   let disposed = false
   return {
     registerBranch(branch) {
@@ -333,12 +373,18 @@ export function registerModal(element: HTMLElement, options: ModalOptions = {}):
         reconcile(current)
       }
     },
+    setExiting(exiting) {
+      if (disposed || entry.exiting === exiting) return
+      entry.exiting = exiting
+      notifyStack(document)
+    },
     dispose() {
       if (disposed) return
       disposed = true
       current.entries.splice(current.entries.indexOf(entry), 1)
       reconcile(current)
       if (!current.entries.length) states.delete(document)
+      notifyStack(document)
     },
   }
 }

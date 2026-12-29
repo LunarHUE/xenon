@@ -74,9 +74,10 @@ export function CommandDialog(props: CommandDialogProps): JSX.Element {
     if (props.open === undefined) setInternal(next)
     props.onOpenChange?.(next)
   }
+  const toggle = () => change(!untrack(open))
   const binding = untrack(() => props.openShortcut) ?? 'Mod+K'
   if (binding)
-    createShortcut(binding, () => change(!untrack(open)), {
+    createShortcut(binding, toggle, {
       description: 'Open command palette',
     })
   const bridge: Bridge = {
@@ -85,7 +86,7 @@ export function CommandDialog(props: CommandDialogProps): JSX.Element {
       if (untrack(input) === el) setInput(undefined)
     },
     openShortcut: binding || undefined,
-    close: () => change(false),
+    toggle,
     selected(event, pagesChanged) {
       if (event.defaultPrevented || pagesChanged || props.closeOnSelect === false) return
       change(false)

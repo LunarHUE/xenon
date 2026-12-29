@@ -458,6 +458,7 @@ export function createFloatingLayer(
         session.layer.update(layerOptions())
         show()
       }
+      modal?.setExiting(!options.open)
       const nextBranches = new Set(
         [options.trigger, ...(options.branches ?? [])].filter(
           (element): element is HTMLElement => !!element && element.ownerDocument === document
