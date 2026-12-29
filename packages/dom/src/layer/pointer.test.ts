@@ -40,6 +40,71 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('outside contextmenu dismissal', () => {
+  const contextmenu = (target: EventTarget = document.body) => {
+    const event = new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true })
+    target.dispatchEvent(event)
+    return event
+  }
+
+  test('asks the top layer before the target handles the event', () => {
+    const order: string[] = []
+    const lower = vi.fn()
+    layer({ onContextMenuOutside: lower })
+    layer({ onContextMenuOutside: () => order.push('dismiss') })
+    const target = element()
+    target.addEventListener('contextmenu', () => order.push('target'))
+    expect(contextmenu(target).defaultPrevented).toBe(false)
+    expect(order).toEqual(['dismiss', 'target'])
+    expect(lower).not.toHaveBeenCalled()
+  })
+
+  test('ignores content, branches, descendants, and notification regions', () => {
+    const outside = vi.fn()
+    const content = element()
+    const branch = element()
+    const region = element()
+    const top = layer({ onContextMenuOutside: outside }, content)
+    top.registerBranch(branch)
+    const release = registerLayerPointerExclusion(region)
+    try {
+      for (const target of [content, branch, region]) contextmenu(target)
+      layer({ parent: top })
+      contextmenu()
+      expect(outside).not.toHaveBeenCalled()
+    } finally {
+      release()
+    }
+  })
+
+  test('counts ancestors that opt in as inside, but not other ancestors', () => {
+    const outside = vi.fn()
+    const host = element()
+    const root = element()
+    const region = element()
+    const popover = layer({}, host)
+    const menu = layer({ parent: popover, onContextMenuOutside: outside }, root)
+    menu.registerBranch(region)
+    layer({ parent: menu, onContextMenuOutside: outside })
+    contextmenu(root)
+    contextmenu(region)
+    expect(outside).not.toHaveBeenCalled()
+    contextmenu(host)
+    expect(outside).toHaveBeenCalledOnce()
+  })
+
+  test('layers that do not opt in stay open and shield the layers beneath', () => {
+    const outside = vi.fn()
+    layer({ onContextMenuOutside: outside })
+    const top = layer({ outsidePointer: 'dismiss', onPointerOutside: outside, onDismiss: outside })
+    contextmenu()
+    expect(outside).not.toHaveBeenCalled()
+    top.dispose()
+    contextmenu()
+    expect(outside).toHaveBeenCalledOnce()
+  })
+})
+
 describe('outside pointer dismissal', () => {
   test('notification regions exempt both endpoints without preventing native actions', () => {
     const region = element()
