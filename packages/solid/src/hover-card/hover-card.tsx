@@ -15,15 +15,15 @@ import {
   useContext,
 } from 'solid-js'
 import {
-  Popover,
-  HoverPositioner,
+  PopupContent,
+  PopupRoot,
+  createAnchorView,
+  createDescriptionView,
   createPopoverHandle,
-  usePopover,
-  PopoverViewport,
-  PopoverAnchor,
+  createPositionerView,
+  createTitleView,
+  createViewportView,
   PopoverArrow,
-  PopoverTitle,
-  PopoverDescription,
 } from '../popover/popover'
 import { OverlayPortal } from '../internal/overlay-portal'
 import type {
@@ -31,6 +31,10 @@ import type {
   PopoverHandle,
   PopoverRenderState,
   PopoverContentProps,
+  PopoverDescriptionProps,
+  PopoverPositionerProps,
+  PopoverTitleProps,
+  PopupRootProps,
 } from '../popover/popover'
 import { renderDetachedTrigger } from '../internal/detached-trigger'
 import { getOverlayHandleContext } from '../internal/overlay-handle'
@@ -82,7 +86,7 @@ export type HoverCardTriggerProps<T extends ValidComponent = 'a', Payload = unkn
 /** Nonmodal dialog props. Supply an accessible name through Title or aria-label. */
 export type HoverCardContentProps<T extends ValidComponent = 'div'> = PopoverContentProps<T>
 /** Fixed native-popover geometry wrapper options. */
-export type HoverCardPositionerProps = ComponentProps<typeof Popover.Positioner>
+export type HoverCardPositionerProps = PopoverPositionerProps
 /** Optional explicit anchor host props. */
 export type HoverCardAnchorProps<T extends ValidComponent = 'div'> =
   import('../popover/popover').PopoverAnchorProps<T>
@@ -92,7 +96,7 @@ export type HoverCardArrowProps<T extends ValidComponent = 'div'> =
 /** Transition viewport props, including author-owned animation styles. */
 export type HoverCardViewportProps = import('../popover/popover').PopoverViewportProps
 
-type RootContext = ReturnType<typeof usePopover>
+type RootContext = Parameters<PopupRootProps['children']>[0]
 type TriggerEntry = Parameters<RootContext['registerTrigger']>[0]
 interface Context {
   /** Shared popup state and native layer registration. */
@@ -127,8 +131,8 @@ function HoverCardRoot<T extends ValidComponent = 'div', Payload = unknown>(
     'onEscapeKeyDown',
     'onOpenChange'
   )
-  function Bridge(bridge: { children?: JSX.Element }): JSX.Element {
-    const root = usePopover('HoverCard.Root')
+  function Bridge(bridge: { root: RootContext; children?: JSX.Element }): JSX.Element {
+    const root = untrack(() => bridge.root)
     const entries = new Set<TriggerEntry>()
     const intent = createHoverIntent({
       trigger: root.trigger,
@@ -164,7 +168,7 @@ function HoverCardRoot<T extends ValidComponent = 'div', Payload = unknown>(
     return <>{children()}</>
   }
   return (
-    <Popover.Root
+    <PopupRoot
       {...rest}
       modal={false}
       initialFocus={false}
@@ -186,10 +190,10 @@ function HoverCardRoot<T extends ValidComponent = 'div', Payload = unknown>(
         }
       }}
     >
-      {(state: PopoverRenderState<Payload>) => (
-        <Bridge>{renderChildren(props.children, state)}</Bridge>
+      {(root: RootContext, state: PopoverRenderState<Payload>) => (
+        <Bridge root={root}>{renderChildren(props.children, state)}</Bridge>
       )}
-    </Popover.Root>
+    </PopupRoot>
   )
 }
 
@@ -327,9 +331,36 @@ export function HoverCardContent<T extends ValidComponent = 'div'>(
     )
   const children = createMemo(() => (props as { children?: JSX.Element }).children)
   const element = createMemo(() => (
-    <Popover.Content {...attributes()}>{children()}</Popover.Content>
+    <PopupContent root={context.root} {...attributes()}>
+      {children()}
+    </PopupContent>
   ))
   return <>{element()}</>
+}
+
+/** Positions the preview, keeping native Tab order between its triggers. */
+function HoverCardPositioner(props: HoverCardPositionerProps): JSX.Element {
+  return createPositionerView(useHoverCard().root, props, false)
+}
+/** Transitions content of the enclosing card between payloads. */
+function HoverCardViewport(props: HoverCardViewportProps): JSX.Element {
+  return createViewportView(useHoverCard().root, props)
+}
+/** Registers an explicit anchor with the enclosing card. */
+function HoverCardAnchor<T extends ValidComponent = 'div'>(
+  props: HoverCardAnchorProps<T>
+): JSX.Element {
+  return createAnchorView(useHoverCard().root, props)
+}
+/** Names the enclosing card. */
+function HoverCardTitle<T extends ValidComponent = 'h2'>(props: PopoverTitleProps<T>): JSX.Element {
+  return createTitleView(useHoverCard().root, props)
+}
+/** Describes the enclosing card. */
+function HoverCardDescription<T extends ValidComponent = 'p'>(
+  props: PopoverDescriptionProps<T>
+): JSX.Element {
+  return createDescriptionView(useHoverCard().root, props)
 }
 
 /**
@@ -347,17 +378,17 @@ export const HoverCard = /* @__PURE__ */ Object.assign(HoverCardRoot, {
   /** Move content while preserving modal ancestry and Solid ownership. */
   Portal: OverlayPortal,
   /** Native top-layer host and fixed positioning. */
-  Positioner: HoverPositioner,
+  Positioner: HoverCardPositioner,
   /** Nonmodal preview dialog and focus region. */
   Content: HoverCardContent,
   /** Optional content transition and scrolling host. */
-  Viewport: PopoverViewport,
+  Viewport: HoverCardViewport,
   /** Optional explicit geometry anchor. */
-  Anchor: PopoverAnchor,
+  Anchor: HoverCardAnchor,
   /** Measured arrow host with author-supplied artwork. */
   Arrow: PopoverArrow,
   /** Accessible dialog title. */
-  Title: PopoverTitle,
+  Title: HoverCardTitle,
   /** Accessible dialog description. */
-  Description: PopoverDescription,
+  Description: HoverCardDescription,
 })

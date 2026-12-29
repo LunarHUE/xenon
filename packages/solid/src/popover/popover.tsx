@@ -233,6 +233,31 @@ export function usePopover(name: string): Context {
 function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
   props: PopoverProps<T, Payload>
 ): JSX.Element {
+  return createPopoverRoot(props, (context, state) => (
+    <PopoverContext value={context}>{renderChildren(props.children, state)}</PopoverContext>
+  ))
+}
+/** Root props for a family built on the popover, whose parts receive its context explicitly. */
+export type PopupRootProps<T extends ValidComponent = 'div', Payload = unknown> = Omit<
+  PopoverProps<T, Payload>,
+  'children'
+> & {
+  /** Provides the family's own context. Popover parts below keep their enclosing Popover. */
+  children: (context: Context, state: PopoverRenderState<Payload>) => JSX.Element
+}
+/** Internal root for Tooltip and HoverCard. It never provides PopoverContext. */
+export function PopupRoot<T extends ValidComponent = 'div', Payload = unknown>(
+  props: PopupRootProps<T, Payload>
+): JSX.Element {
+  return createPopoverRoot<T, Payload>(props as unknown as PopoverProps<T, Payload>, (...args) =>
+    props.children(...args)
+  )
+}
+/** Creates root state and its host. `provide` renders the children inside a family's context. */
+function createPopoverRoot<T extends ValidComponent, Payload>(
+  props: PopoverProps<T, Payload>,
+  provide: (context: Context, state: PopoverRenderState<Payload>) => JSX.Element
+): JSX.Element {
   const own = props as Own & { as?: ValidComponent }
   const rest = omit(
     props as Record<string, unknown>,
@@ -442,16 +467,13 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
       return payload() as Payload | undefined
     },
   }
-  const inner = createMemo(() => (
-    <PopoverContext value={context}>{renderChildren(props.children, state)}</PopoverContext>
-  ))
+  const inner = createMemo(() => provide(context, state))
   const Host = dynamic(() => own.as ?? 'div')
   const element = (
     <Host ref={props.ref} {...spread(result().parts.root, { ...rest })}>
       {inner()}
     </Host>
   )
-  // eslint-disable-next-line solid/components-return-once -- Server associations finalize one synchronous render.
   return associations ? associations.finish(element) : element
 }
 /**
@@ -605,23 +627,19 @@ export type PopoverPositionerProps = Omit<ComponentProps<'div'>, keyof Positione
  * @throws If rendered outside Popover or delegated native/controller setup fails.
  */
 export function PopoverPositioner(props: PopoverPositionerProps): JSX.Element {
-  return createPositionerView(props, true)
+  return createPositionerView(usePopover('Popover.Positioner'), props, true)
 }
-/** Internal hover-surface host; retain native Tab order between hover triggers. */
-export function HoverPositioner(props: PopoverPositionerProps): JSX.Element {
-  return createPositionerView(props, false)
-}
-/** Internal tooltip host; a hover surface that never stops an outside press from reaching the overlay beneath. */
-export function HintPositioner(props: PopoverPositionerProps): JSX.Element {
-  return createPositionerView(props, false, true)
-}
-/** Share hosting and geometry while keeping logical Tab routing a per-family policy. */
-function createPositionerView(
+/**
+ * Share hosting and geometry while keeping logical Tab routing a per-family policy.
+ * Hover surfaces retain native Tab order between their triggers. A tooltip also passes
+ * outside presses through to the overlay beneath.
+ */
+export function createPositionerView(
+  context: Context,
   props: PopoverPositionerProps,
   logicalTabOrder: boolean,
   passOutsidePointer = false
 ): JSX.Element {
-  const context = usePopover('Popover.Positioner')
   const rest = omit(
     props as Record<string, unknown>,
     'children',
@@ -789,7 +807,19 @@ function createPositionerView(
 export function PopoverContent<T extends ValidComponent = 'div'>(
   props: PopoverContentProps<T>
 ): JSX.Element {
-  const context = usePopover('Popover.Content')
+  return createContentView(usePopover('Popover.Content'), props)
+}
+/** Internal content for Tooltip and HoverCard, connected to an explicit root. */
+export function PopupContent(props: PopoverContentProps & { root: Context }): JSX.Element {
+  const root = untrack(() => props.root)
+  const rest = omit(props, 'root') as PopoverContentProps
+  return createContentView(root, rest)
+}
+/** Popover.Content for an explicit root. */
+function createContentView<T extends ValidComponent>(
+  context: Context,
+  props: PopoverContentProps<T>
+): JSX.Element {
   const positioner = useContext(PositionerContext)
   if (!positioner) throw new Error('Popover.Content must be rendered inside Popover.Positioner')
   const own = props as {
@@ -861,7 +891,13 @@ export type PopoverAnchorProps<T extends ValidComponent = 'div'> = Omit<Componen
 export function PopoverAnchor<T extends ValidComponent = 'div'>(
   props: PopoverAnchorProps<T>
 ): JSX.Element {
-  const context = usePopover('Popover.Anchor')
+  return createAnchorView(usePopover('Popover.Anchor'), props)
+}
+/** Popover.Anchor for an explicit root, shared with Tooltip and HoverCard. */
+export function createAnchorView<T extends ValidComponent>(
+  context: Context,
+  props: PopoverAnchorProps<T>
+): JSX.Element {
   onCleanup(() => {
     if (!isServer) context.setAnchor(undefined)
   })
@@ -936,7 +972,13 @@ export function PopoverArrow<T extends ValidComponent = 'div'>(
 export function PopoverTitle<T extends ValidComponent = 'h2'>(
   props: PopoverTitleProps<T>
 ): JSX.Element {
-  const context = usePopover('Popover.Title')
+  return createTitleView(usePopover('Popover.Title'), props)
+}
+/** Popover.Title for an explicit root, shared with Tooltip and HoverCard. */
+export function createTitleView<T extends ValidComponent>(
+  context: Context,
+  props: PopoverTitleProps<T>
+): JSX.Element {
   const own = props as { as?: ValidComponent; id?: string; ref?: unknown }
   const rest = omit(props as Record<string, unknown>, 'as', 'ref', 'children')
   onCleanup(context.register('title', () => ('id' in props ? own.id : context.id('title'))))
@@ -956,7 +998,13 @@ export function PopoverTitle<T extends ValidComponent = 'h2'>(
 export function PopoverDescription<T extends ValidComponent = 'p'>(
   props: PopoverDescriptionProps<T>
 ): JSX.Element {
-  const context = usePopover('Popover.Description')
+  return createDescriptionView(usePopover('Popover.Description'), props)
+}
+/** Popover.Description for an explicit root, shared with Tooltip and HoverCard. */
+export function createDescriptionView<T extends ValidComponent>(
+  context: Context,
+  props: PopoverDescriptionProps<T>
+): JSX.Element {
   const own = props as { as?: ValidComponent; id?: string; ref?: unknown }
   const rest = omit(props as Record<string, unknown>, 'as', 'ref', 'children')
   onCleanup(
@@ -979,7 +1027,10 @@ export type PopoverViewportProps = Omit<FloatingViewportProps, 'source'>
  * CSS recipe. Previous content is a sanitized DOM clone with no Solid ownership.
  */
 export function PopoverViewport(props: PopoverViewportProps): JSX.Element {
-  const context = usePopover('Popover.Viewport')
+  return createViewportView(usePopover('Popover.Viewport'), props)
+}
+/** Popover.Viewport for an explicit root, shared with Tooltip and HoverCard. */
+export function createViewportView(context: Context, props: PopoverViewportProps): JSX.Element {
   return (
     <FloatingViewport
       {...props}
