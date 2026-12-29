@@ -69,8 +69,8 @@ function sameSnapshot(a: Readonly<PositioningState>, b: Readonly<PositioningStat
  * @remarks
  * No DOM controller is created until a floating host exists. Replacing that host
  * disposes the old controller; changing other inputs updates it in place. Removing
- * the host, a missing anchor, or disabling resets the state to an unpositioned
- * snapshot in the same flush as that input change. Removing the host does not
+ * the host, replacing or removing the anchor, or disabling resets the state to an
+ * unpositioned snapshot in the same flush as that input change. Removing the host does not
  * invoke the author's onPositioned callback; a disabled or anchorless controller
  * still reports its reset through it. Accepted controller publications update the
  * state before invoking the callback. Replaced/disposed controller callbacks
@@ -81,21 +81,25 @@ function sameSnapshot(a: Readonly<PositioningState>, b: Readonly<PositioningStat
  * the returned props. This helper supplies no portal, presence, or dismissal layer.
  */
 export function createPositioner(source: PositionerSource): Positioner {
-  /** Latest measured snapshot and the floating host it belongs to; unmeasured publications clear it. */
+  type Anchor = ReturnType<PositionerSource['anchor']>
+  /** One identity per input change, even when the accessor builds a virtual anchor on each read. */
+  const anchor = createMemo(() => source.anchor())
+  /** Latest measured snapshot and the hosts it belongs to; unmeasured publications clear it. */
   const [measured, setMeasured] = createSignal<
-    { floating: HTMLElement; state: Readonly<PositioningState> } | undefined
+    { floating: HTMLElement; anchor: Anchor; state: Readonly<PositioningState> } | undefined
   >(undefined, { ownedWrite: true })
   /** Every unmeasured snapshot the controller publishes is the initial state for the current options. */
-  const publish = (floating: HTMLElement, next: Readonly<PositioningState>) =>
-    setMeasured(next.positioned ? { floating, state: next } : undefined)
+  const publish = (floating: HTMLElement, anchor: Anchor, next: Readonly<PositioningState>) =>
+    setMeasured(next.positioned ? { floating, anchor, state: next } : undefined)
   // Derive resets from the inputs so readers see them in the same flush as the input change.
   // Measurement is read last: while it can't apply, writes to it don't rerun this memo.
   const state = createMemo(
     () => {
       const floating = source.floating()
-      if (floating && source.anchor() && (source.enabled?.() ?? true)) {
+      const currentAnchor = anchor()
+      if (floating && currentAnchor && (source.enabled?.() ?? true)) {
         const current = measured()
-        if (current?.floating === floating) return current.state
+        if (current?.floating === floating && current.anchor === currentAnchor) return current.state
       }
       return initialPositioningState(source.options?.())
     },
@@ -110,7 +114,7 @@ export function createPositioner(source: PositionerSource): Positioner {
       floating: source.floating(),
       options: {
         ...source.options?.(),
-        anchor: source.anchor(),
+        anchor: anchor(),
         arrow: source.arrow?.(),
         enabled: source.enabled?.() ?? true,
       },
@@ -132,7 +136,7 @@ export function createPositioner(source: PositionerSource): Positioner {
         ...value.options,
         onPositioned: (next) => {
           if (current !== generation) return
-          publish(host, next)
+          publish(host, value.options.anchor, next)
           value.options.onPositioned?.(next)
         },
         onError: value.options.onError
@@ -143,7 +147,7 @@ export function createPositioner(source: PositionerSource): Positioner {
       }
       if (controller) controller.update(options)
       else controller = createDOMPositioner(host, options)
-      publish(host, controller.getState())
+      publish(host, value.options.anchor, controller.getState())
     }
   )
 
