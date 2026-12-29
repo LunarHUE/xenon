@@ -26,6 +26,7 @@ import {
   PopoverAnchor,
   PopoverArrow,
 } from '../popover/popover'
+import { createBlockedClose } from '../internal/blocked-close'
 import { OverlayPortal } from '../internal/overlay-portal'
 import type {
   PopoverHandle,
@@ -141,15 +142,19 @@ function TooltipRoot<T extends ValidComponent = 'div', Payload = unknown>(
   })
   const [instant, setInstant] = createSignal(false, { ownedWrite: true })
   let rootElement: HTMLElement | undefined
-  const open = () => !booleanAttribute(props.disabled) && (props.open ?? internal())
+  const requestedOpen = () => props.open ?? internal()
+  const open = () => !booleanAttribute(props.disabled) && requestedOpen()
   const behavior = () => resolveTooltipBehavior(props, provider?.behavior())
-  const change = (next: boolean) => {
-    if (next && booleanAttribute(props.disabled)) return
-    if (!next) context.intent.cancel()
-    if (untrack(open) === next) return
+  const commitOpen = (next: boolean) => {
     if (props.open === undefined) setInternal(next)
     props.onOpenChange?.(next)
   }
+  const change = (next: boolean) => {
+    if (next && booleanAttribute(props.disabled)) return
+    if (!next) context.intent.cancel()
+    if (untrack(open) !== next) commitOpen(next)
+  }
+  createBlockedClose(open, requestedOpen, () => commitOpen(false))
   const context: Context = {
     behavior,
     open,

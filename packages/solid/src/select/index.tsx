@@ -19,6 +19,7 @@ import {
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
 import { useFieldContext, fieldDescribedBy, fieldLabelledBy } from '../field/context'
+import { createBlockedClose } from '../internal/blocked-close'
 import { createPresence } from '../internal/presence'
 import { SelectionPopup, useSelectionPositioner } from '../internal/selection-popup'
 import type { SelectionPopupProps } from '../internal/selection-popup'
@@ -113,7 +114,8 @@ function createSelect(props: SelectProps) {
   const disabled = () => booleanAttribute(props.disabled) || (field?.disabled() ?? false)
   const readonly = () => booleanAttribute(props.readonly) || (field?.readonly() ?? false)
   const required = () => booleanAttribute(props.required) || (field?.required() ?? false)
-  const open = () => !disabled() && !readonly() && (props.open ?? internalOpen())
+  const requestedOpen = () => props.open ?? internalOpen()
+  const open = () => !disabled() && !readonly() && requestedOpen()
   const triggerId = () => {
     revision()
     return triggerRead?.() ?? props.id ?? field?.ids.control ?? `${base}-trigger`
@@ -134,8 +136,7 @@ function createSelect(props: SelectProps) {
     if (props.value === undefined) setInternal(next)
     props.onValueChange?.(next)
   }
-  const changeOpen = (next: boolean) => {
-    if (next === open()) return
+  const commitOpen = (next: boolean) => {
     if (!next) {
       clearTimeout(timer)
       setSearch('')
@@ -144,6 +145,10 @@ function createSelect(props: SelectProps) {
     if (props.open === undefined) setInternalOpen(next)
     props.onOpenChange?.(next)
   }
+  const changeOpen = (next: boolean) => {
+    if (next !== open()) commitOpen(next)
+  }
+  createBlockedClose(open, requestedOpen, () => commitOpen(false))
   onCleanup(() => clearTimeout(timer))
   const life = createPresence({ open, forceMount: () => props.forceMount ?? false })
   const compute = () =>
