@@ -206,3 +206,37 @@ test('initialFocus=false leaves focus alone when a layer reopens during its exit
   m.controller.update(m.options)
   expect(document.activeElement).toBe(m.outside)
 })
+
+test('closing a nonmodal layer returns focus before its exit ends, and only once', () => {
+  const { trigger, ...s } = setupTrigger()
+  s.inside.focus()
+  s.controller.update({ ...s.options, open: false })
+  expect(document.activeElement).toBe(trigger)
+  expect(s.controller.isShown()).toBe(true)
+  trigger.blur()
+  s.controller.update({ ...s.options, open: false, active: false })
+  expect(document.activeElement).toBe(document.body)
+})
+
+test('closing a modal layer returns focus only when its exit ends', () => {
+  const { trigger, ...s } = setupTrigger()
+  const options = { ...s.options, modal: true }
+  s.controller.update(options)
+  s.inside.focus()
+  s.controller.update({ ...options, open: false })
+  expect(document.activeElement).toBe(s.inside)
+  s.controller.update({ ...options, open: false, active: false })
+  expect(document.activeElement).toBe(trigger)
+})
+
+test.each(['parent', 'child'] as const)(
+  'closing nested layers together, %s first, returns focus to the outer trigger',
+  (first) => {
+    const { trigger, ...parent } = setupTrigger()
+    const child = setup({ trigger: parent.inside, parent: parent.controller.layer })
+    child.inside.focus()
+    const order = first === 'parent' ? [parent, child] : [child, parent]
+    for (const layer of order) layer.controller.update({ ...layer.options, open: false })
+    expect(document.activeElement).toBe(trigger)
+  }
+)
