@@ -30,10 +30,13 @@ export interface LayerOptions {
    */
   isPointerInside?: (event: PointerEvent) => boolean | undefined
   /**
-   * Allow outside gesture dismissal. Omission and ignore suppress both pointer callbacks.
+   * Allow outside gesture dismissal. Omission and ignore suppress both pointer callbacks
+   * and shield the layers beneath. Pass also suppresses them, but lets the gesture reach
+   * the layers beneath unless it touches this layer's element. Opening or closing a pass
+   * layer does not affect a gesture, and the layer beneath still counts as topmost.
    * @defaultValue 'ignore'
    */
-  outsidePointer?: 'dismiss' | 'ignore'
+  outsidePointer?: 'dismiss' | 'ignore' | 'pass'
   /**
    * Runs in a zero-delay timer after an eligible outside pointerup. Preventing the
    * wrapper default vetoes dismissal. Native pointerdown/up cancellation, a new
@@ -41,6 +44,13 @@ export interface LayerOptions {
    * opened during the gesture as this layer's descendant; an unrelated one does not.
    */
   onPointerOutside?: (event: LayerPointerOutsideEvent) => void
+  /**
+   * Requests dismissal when a contextmenu event lands outside this layer while it is
+   * topmost. Omission leaves the layer open. Ancestors that also set this count as
+   * inside, so a submenu ignores right clicks on its parent menu. Runs synchronously during capture, before
+   * the target can open its own menu, and never cancels the native event.
+   */
+  onContextMenuOutside?: (event: MouseEvent) => void
   /**
    * Requests dismissal with Escape keydown or outside pointerup. Escape is synchronous
    * and its default is prevented first; pointers run after dispatch without canceling
@@ -51,7 +61,10 @@ export interface LayerOptions {
 
 /** Active registration and its containment branches; dispose when its open session ends. */
 export interface LayerHandle {
-  /** Whether this is the newest active registration in its document; false after disposal. */
+  /**
+   * Whether this is the newest active registration in its document, not counting
+   * newer layers that pass outside pointers; false after disposal.
+   */
   isTopmost(): boolean
   /**
    * Replaces all mutable options without changing parent or stack order. Omitted
@@ -264,6 +277,11 @@ interface Gesture {
   opened: Entry[]
 }
 
+/** Whether outside gestures go through this entry to the ones beneath it. */
+function passes(entry: Entry): boolean {
+  return entry.options.outsidePointer === 'pass'
+}
+
 /** Accepts primary left-button gestures, excluding Control-click. Other modifiers are allowed. */
 function primaryPointer(event: PointerEvent): boolean {
   return event.isPrimary && event.button === 0 && !event.ctrlKey
@@ -290,9 +308,15 @@ function createRegistry(document: Document): Registry {
   let live: Gesture | undefined
   /** Matches pointerup to the pointerdown that started the live gesture. */
   let awaitingUp = false
-  /** Classifies one endpoint for one entry, using its classifier before containment. */
+  /**
+   * Classifies one endpoint for one entry, using its classifier before containment.
+   * A pass entry keeps only presses on its own element; its branches, such as a
+   * tooltip trigger, belong to the page.
+   */
   const outside = (entry: Entry, event: PointerEvent, targets: Element[]) =>
-    !(entry.options.isPointerInside?.(event) ?? contains(registry, entry, targets))
+    passes(entry)
+      ? !targets.some((target) => entry.element.contains(target))
+      : !(entry.options.isPointerInside?.(event) ?? contains(registry, entry, targets))
   const pointerdown = (event: PointerEvent) => {
     registry.invalidate()
     presses++
@@ -330,6 +354,7 @@ function createRegistry(document: Document): Registry {
     // press (inside, inactive, or not dismissing) shields every entry beneath it.
     const requests: { entry: Entry; options: Entry['options'] }[] = []
     for (const entry of gesture.candidates) {
+      if (passes(entry) && (!entry.active || outside(entry, event, targets))) continue
       if (!entry.active || !outside(entry, event, targets)) break
       if (entry.options.outsidePointer !== 'dismiss') break
       requests.push({ entry, options: entry.options })
@@ -370,6 +395,28 @@ function createRegistry(document: Document): Registry {
     }, 0)
     pointerTimers.add(timer)
   }
+  /**
+   * Uses the contextmenu event because an open native menu can swallow the pointerup
+   * that a pointer gesture would wait for.
+   */
+  const contextmenu = (event: MouseEvent) => {
+    const top = registry.entries.findLastIndex((candidate) => !passes(candidate))
+    const entry = registry.entries[top]
+    if (!entry?.options.onContextMenuOutside) return
+    const targets = eventTargets(event, document)
+    if (!targets || excludedPointer(document, targets)) return
+    // Pass entries above it shield only their own element.
+    const hints = registry.entries.slice(top + 1)
+    if (hints.some((hint) => targets.some((target) => hint.element.contains(target)))) return
+    // A submenu closes its whole chain, so a right click on a parent menu is not outside.
+    for (
+      let current: Entry | undefined = entry;
+      current?.options.onContextMenuOutside;
+      current = current.parent
+    )
+      if (contains(registry, current, targets)) return
+    entry.options.onContextMenuOutside(event)
+  }
   let composing = false
   let compositionTimer: ReturnType<typeof setTimeout> | undefined
   const start = () => {
@@ -408,6 +455,7 @@ function createRegistry(document: Document): Registry {
       pointerTimers.clear()
     },
     register(entry) {
+      if (passes(entry)) return
       if (live) live.opened.push(entry)
       else registry.invalidate()
     },
@@ -417,6 +465,7 @@ function createRegistry(document: Document): Registry {
       document.removeEventListener('compositionstart', start, true)
       document.removeEventListener('compositionend', end, true)
       document.removeEventListener('keydown', keydown)
+      document.removeEventListener('contextmenu', contextmenu, true)
       document.removeEventListener('pointerdown', pointerdown, true)
       document.removeEventListener('pointerup', pointerup, true)
       document.removeEventListener('pointercancel', pointercancel, true)
@@ -428,6 +477,7 @@ function createRegistry(document: Document): Registry {
   document.addEventListener('compositionstart', start, true)
   document.addEventListener('compositionend', end, true)
   document.addEventListener('keydown', keydown)
+  document.addEventListener('contextmenu', contextmenu, true)
   document.addEventListener('pointerdown', pointerdown, true)
   document.addEventListener('pointerup', pointerup, true)
   document.addEventListener('pointercancel', pointercancel, true)
@@ -446,7 +496,8 @@ function createRegistry(document: Document): Registry {
  * layer that descends from none of them, every entry the press escaped is asked in
  * turn, newest first, stopping at the first that contains either endpoint, ignores
  * outside presses, vetoes, or is an ancestor of the new layer. A disposal during
- * the gesture cancels it. Callbacks use the options captured at pointerup.
+ * the gesture cancels it. Layers that pass outside pointers are skipped throughout.
+ * Callbacks use the options captured at pointerup.
  * Escape waits for bubble propagation and ignores composition until the deferred
  * composition-end reset. Registration invokes no callbacks, changes no DOM, and
  * does not move focus or lock scrolling. Keep the host in its original document
@@ -478,7 +529,10 @@ export function registerLayer(element: HTMLElement, options: LayerOptions = {}):
   registry.entries.push(entry)
   notifyStack(document)
   const handle: LayerHandle = {
-    isTopmost: () => entry.active && registry.entries.at(-1) === entry,
+    isTopmost: () =>
+      entry.active &&
+      (registry.entries.at(-1) === entry ||
+        registry.entries.findLast((candidate) => !passes(candidate)) === entry),
     update(next) {
       if (entry.active) entry.options = { ...next }
     },
@@ -504,7 +558,7 @@ export function registerLayer(element: HTMLElement, options: LayerOptions = {}):
     },
     dispose() {
       if (!entry.active) return
-      registry.invalidate()
+      if (!passes(entry)) registry.invalidate()
       entry.active = false
       entry.branches.clear()
       registry.entries.splice(registry.entries.indexOf(entry), 1)

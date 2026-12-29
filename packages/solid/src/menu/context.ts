@@ -49,6 +49,8 @@ export interface MenuContextValue {
   layer(): LayerHandle | undefined
   /** Publish the current hosting layer or clear it on cleanup. */
   setLayer(layer: LayerHandle | undefined): void
+  /** Whether the root is a ContextMenu, which also closes on a right click outside. Submenus inherit it. */
+  contextMenu: boolean
   /** Logical parent supplied by Menu.Sub; absent for an independent Menu root. */
   parent?: MenuContextValue
   /** Close registered child menus recursively without closing this menu. */

@@ -20,6 +20,7 @@ import {
 import { createHydratedReference } from '../field/hydrated-reference'
 import { createPositioner } from '../positioning'
 import type { Positioner, PositionerOptions } from '../positioning'
+import { onTeardown } from '../internal/teardown'
 import { spread } from '../spread'
 import { useMenu } from './context'
 import { FloatingViewport } from '../internal/floating-viewport'
@@ -172,6 +173,7 @@ export function MenuPositioner(props: MenuPositionerProps): JSX.Element {
         initialFocus: context.initial(),
         finalFocus: context.trigger(),
         restoreFocus: context.restore(),
+        closeOnContextMenuOutside: context.contextMenu,
         onDismiss(reason: string) {
           if (reason === 'escape') context.change(false)
           else context.closeAll(false)
@@ -204,9 +206,9 @@ export function MenuPositioner(props: MenuPositionerProps): JSX.Element {
         })
       )
     })
-    onCleanup(() => {
+    onTeardown(() => {
       controller?.dispose()
-      if (!isServer) context.setLayer(undefined)
+      context.setLayer(undefined)
     })
     /** Reset native popover defaults, retain author styling, then enforce positioning visibility. */
     const wrapperStyle = () => {

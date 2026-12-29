@@ -271,3 +271,14 @@ spec('scroll-area.alpha.8', async () => {
     window.removeEventListener('wheel', record)
   }
 })
+
+test('removing or disposing a scroll area leaves no DOM behind', async () => {
+  const removed = mountScrollArea({ horizontal: true, contentWidth: 960 })
+  await measured(removed)
+  removed.remove()
+  expect(removed.queryByTestId('root')).toBeNull()
+  const disposed = mountScrollArea({ horizontal: true, contentWidth: 960 })
+  await measured(disposed)
+  disposed.dispose()
+  expect(disposed.container).toBeEmptyDOMElement()
+})

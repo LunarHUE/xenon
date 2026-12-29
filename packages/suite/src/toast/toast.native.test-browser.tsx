@@ -9,9 +9,10 @@
  */
 import { render } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
+import { Dialog } from '@xenon-ui/solid/dialog'
 import { Toast } from '@xenon-ui/solid/toast'
 import { within } from '@testing-library/dom'
-import { For, flush } from 'solid-js'
+import { For, createSignal, flush } from 'solid-js'
 import { afterEach, expect, test } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
@@ -150,6 +151,54 @@ test('hovering a notification holds its dismiss deadline and releasing resumes t
   // The pointer holds the notification well past its original 1000ms deadline.
   await settle(1400)
   expect(m.getByTestId(`toast-${id}`)).toBe(node)
+  await userEvent.hover(pageTarget)
+  await settle()
+  expect(node).not.toHaveAttribute('data-paused')
+  await settle(1500)
+  expect(m.queryByTestId(`toast-${id}`)).toBeNull()
+})
+
+test('leaving a hovered notification as its portal moves out of a closing Dialog resumes the lifetime', async () => {
+  const toast = Toast.createManager()
+  const [open, setOpen] = createSignal(false)
+  const m = mount(() => (
+    <Toast.Provider manager={toast} duration={0}>
+      <button>Page target</button>
+      <Stack label="Moving notifications" />
+      <Dialog.Root open={open()} onOpenChange={setOpen}>
+        <Dialog.Portal>
+          <Dialog.Content data-testid="dialog">
+            <Dialog.Title>Details</Dialog.Title>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </Toast.Provider>
+  ))
+  const pageTarget = m.getByRole('button', { name: 'Page target' })
+  pageTarget.focus()
+  const id = toast.add({ title: 'Moving hold' })
+  await settle()
+  const node = m.getByTestId(`toast-${id}`)
+  const region = m.getByRole('region', { name: 'Moving notifications' })
+  await userEvent.hover(node)
+  // Start the lifetime under the pointer so a slow hover cannot outlast it.
+  toast.update(id, { duration: 1000 })
+  await settle()
+  expect(node).toHaveAttribute('data-paused')
+  setOpen(true)
+  await settle()
+  expect(m.getByTestId('dialog').contains(node)).toBe(true)
+  // Chromium loses this pointerleave when the pointer exits before the browser
+  // updates hover for the moved popover. Swallow it so every run takes that path.
+  const lose = (event: Event) => {
+    if (event.target === region) event.stopImmediatePropagation()
+  }
+  window.addEventListener('pointerleave', lose, true)
+  cleanups.push(() => window.removeEventListener('pointerleave', lose, true))
+  setOpen(false)
+  await settle()
+  expect(m.queryByTestId('dialog')).toBeNull()
+  expect(node).toHaveAttribute('data-paused')
   await userEvent.hover(pageTarget)
   await settle()
   expect(node).not.toHaveAttribute('data-paused')

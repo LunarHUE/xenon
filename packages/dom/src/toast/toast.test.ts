@@ -297,3 +297,28 @@ test('outside touch presses clear stale hover while mouse presses preserve it', 
   pointer(document.body, 'pointerdown', 0, 0, 0, { pointerType: 'touch' })
   expect(expanded).toHaveBeenLastCalledWith(false)
 })
+test('mouse movement outside releases hover when a moved viewport loses its pointerleave', () => {
+  const element = document.createElement('div')
+  const child = document.createElement('button')
+  element.append(child)
+  document.body.append(element)
+  const reasons = new Set<string>()
+  const expanded = vi.fn()
+  const controller = createToastViewport(element, {
+    pause: (reason) => reasons.add(reason),
+    resume: (reason) => reasons.delete(reason),
+    onExpandedChange: expanded,
+  })
+  cleanups.push(controller.dispose)
+  pointer(element, 'pointerenter', 0, 0, 0, { pointerType: 'mouse' })
+  pointer(child, 'pointermove', 0, 0, 0, { pointerType: 'mouse' })
+  pointer(document.body, 'pointermove', 0, 0, 0, { pointerType: 'touch' })
+  expect(reasons).toEqual(new Set(['hover']))
+  // Page handlers that stop the event must not keep the timers paused.
+  const outside = document.createElement('div')
+  outside.addEventListener('pointermove', (event) => event.stopPropagation())
+  document.body.append(outside)
+  pointer(outside, 'pointermove', 0, 0, 0, { pointerType: 'mouse' })
+  expect(reasons.size).toBe(0)
+  expect(expanded).toHaveBeenLastCalledWith(false)
+})
