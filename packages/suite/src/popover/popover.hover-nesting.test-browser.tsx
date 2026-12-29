@@ -30,6 +30,14 @@ function mount(children: () => JSX.Element) {
   })
   flush()
 }
+/** Move the pointer off every trigger, so hover cannot open a hint above the panel and take its Escape. */
+async function parkPointer() {
+  const rest = document.createElement('div')
+  Object.assign(rest.style, { position: 'fixed', inset: '300px auto auto 300px', padding: '30px' })
+  document.body.append(rest)
+  await userEvent.hover(rest)
+  rest.remove()
+}
 const get = (id: string) => document.getElementById(id)!
 /** Whether the element is mounted and on screen. */
 const shown = (id: string) => {
@@ -161,8 +169,12 @@ for (const [name, { hint, cardState, view }] of Object.entries(triggers)) {
 
   for (const key of ['Enter', ' ']) {
     test(`${name} opens the surrounding popover with ${key === ' ' ? 'Space' : key} popover.state.1`, async () => {
+      await parkPointer()
       mount(Page)
+      // Focus opens a hint only when a key was the latest input. Wait for it, so the panel opens last.
+      await userEvent.keyboard('{Shift}')
       get('open').focus()
+      if (hint) await expect.poll(() => shown('tip')).toBe(true)
       await userEvent.keyboard(key === ' ' ? ' ' : `{${key}}`)
       await expect.poll(() => shown('panel')).toBe(true)
       await expect.poll(() => get('panel').contains(document.activeElement)).toBe(true)
