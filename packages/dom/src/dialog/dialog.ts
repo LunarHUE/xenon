@@ -1,5 +1,6 @@
 import { isFocusable, tabbable } from '../internal/vendor/tabbable/tabbable'
 
+import { captureFloatingOpener } from '../floating-layer/floating-layer'
 import { registerFocusScope, type FocusScopeHandle } from '../focus-scope'
 import { registerLayer, type LayerHandle, type LayerPointerOutsideEvent } from '../layer'
 import { registerModal, type ModalRegistration } from '../modal'
@@ -40,7 +41,8 @@ export interface DialogControllerOptions {
   initialFocus?: HTMLElement | false
   /**
    * Preferred connected, focusable same-document target when a session ends.
-   * Otherwise use its captured opener, following ancestor openers when needed.
+   * Otherwise use its captured opener, or the return target of the closed popup
+   * that held it, following ancestor openers when needed.
    * Read at deactivation, so updates affect an existing session.
    */
   finalFocus?: HTMLElement
@@ -89,6 +91,8 @@ interface Session {
   element: HTMLDialogElement
   /** Deep active element captured before native showing changes focus. */
   opener: Element | null
+  /** Resolves the opener, or the return target of a floating layer that closed around it. */
+  returnTarget: ReturnType<typeof captureFloatingOpener>
   /** Newest session at activation; retained even after that ancestor is disposed. */
   parent?: Session
   /** Marks logically closed ancestors whose contents must not receive restored focus. */
@@ -131,9 +135,10 @@ function contains(root: Element, target: Element | null): boolean {
  *
  * Ending the top session restores eligible focus after releasing modal locks.
  * Deliberate focus elsewhere suppresses restoration; disposed ancestor contents
- * are skipped through their opener chain. Other live focus scopes can redirect
- * the restoration target. The caller schedules exit completion and supplies
- * active=false; this controller does not wait for animations.
+ * are skipped through their opener chain. An opener inside a floating layer that
+ * has since closed resolves to that layer's return target. Other live focus
+ * scopes can redirect the restoration target. The caller schedules exit
+ * completion and supplies active=false; this controller does not wait for animations.
  */
 export function createDialogController(
   element: HTMLDialogElement,
@@ -214,9 +219,11 @@ export function createDialogController(
   /** Captures opener/ancestry before showing, then acquires modal, dismissal, and focus registrations. */
   const activate = () => {
     const entries = stack()
+    const opener = activeElement(document)
     session = {
       element,
-      opener: activeElement(document),
+      opener,
+      returnTarget: captureFloatingOpener(opener),
       parent: entries.at(-1),
       disposed: false,
       hadFocus: false,
@@ -282,11 +289,11 @@ export function createDialogController(
       isFocusable(node, { getShadowRoot: true })
     let target: Element | null | undefined = usable(options.finalFocus)
       ? options.finalFocus
-      : ending.opener
+      : ending.returnTarget(usable)
     let ancestor = ending.parent
     while (ancestor) {
       if (!usable(target) || (ancestor.disposed && contains(ancestor.element, target)))
-        target = ancestor.opener
+        target = ancestor.returnTarget(usable)
       ancestor = ancestor.parent
     }
     if (usable(target)) target.focus({ preventScroll: true })

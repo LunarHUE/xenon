@@ -157,6 +157,8 @@ in the top layer, focus containment and modal locks stay in place, and further
 dismissal is ignored. Reopening reuses the session. After exit, the controller
 releases locks, closes the native dialog, and restores focus to a usable opener
 or explicit final target. Disposed ancestor sessions are skipped during restoration.
+If the opener was inside a popover or menu that has since closed, focus returns to
+that popup's trigger.
 
 Native `cancel` and `close` events become controlled change requests. Escape is
 handled once, and a controlled owner can refuse a native `method="dialog"`
