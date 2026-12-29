@@ -1,4 +1,4 @@
-import { Dialog, Popover } from '@xenon-ui/solid'
+import { Dialog, Drawer, Popover } from '@xenon-ui/solid'
 import { render } from '@solidjs/web'
 import { within } from '@testing-library/dom'
 import { flush } from 'solid-js'
@@ -109,3 +109,76 @@ test('shared dialog handle restores focus to the latest selected trigger', async
   await expect.poll(() => host.isConnected).toBe(false)
   expect(page.getByRole('button', { name: 'Second viewport opener' })).toHaveFocus()
 })
+
+for (const [id, name, Family] of [
+  ['dialog.pointer.10', 'dialog', Dialog],
+  ['drawer.dismissal.4', 'drawer', Drawer],
+] as const) {
+  test(`${id} a press outside a non-modal ${name} Viewport dismisses it and reaches the page`, async () => {
+    let submitted = 0
+    const container = document.createElement('div')
+    document.body.append(container)
+    const dispose = render(
+      () => (
+        <>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              submitted++
+            }}
+          >
+            <input aria-label="Name" />
+            <input type="checkbox" aria-label="Agree" />
+            <button>Send</button>
+          </form>
+          <Family modal={false}>
+            <Family.Trigger>Open notice</Family.Trigger>
+            <Family.Portal>
+              <Family.Viewport>
+                <Family.Content
+                  aria-label="Notice"
+                  style={{ position: 'absolute', right: '0', bottom: '0' }}
+                >
+                  <button>Stay</button>
+                  <Family.Close>Dismiss</Family.Close>
+                </Family.Content>
+              </Family.Viewport>
+            </Family.Portal>
+          </Family>
+        </>
+      ),
+      container
+    )
+    onTestFinished(() => {
+      dispose()
+      container.remove()
+      flush()
+    })
+    flush()
+    const page = within(document.body)
+    const open = async () => {
+      await userEvent.click(page.getByRole('button', { name: 'Open notice' }))
+      await expect.poll(() => page.queryByRole('dialog', { name: 'Notice' })).not.toBeNull()
+    }
+    const pressOutside = async (target: HTMLElement) => {
+      await open()
+      await userEvent.click(target, { timeout: 2000 })
+      await expect.poll(() => page.queryByRole('dialog', { name: 'Notice' })).toBeNull()
+    }
+
+    const input = page.getByRole('textbox', { name: 'Name' })
+    await pressOutside(input)
+    expect(input).toHaveFocus()
+    const checkbox = page.getByRole('checkbox', { name: 'Agree' })
+    await pressOutside(checkbox)
+    expect(checkbox).toBeChecked()
+    await pressOutside(page.getByRole('button', { name: 'Send' }))
+    expect(submitted).toBe(1)
+
+    await open()
+    await userEvent.click(page.getByRole('button', { name: 'Stay' }))
+    expect(page.queryByRole('dialog', { name: 'Notice' })).not.toBeNull()
+    await userEvent.click(page.getByRole('button', { name: 'Dismiss' }))
+    await expect.poll(() => page.queryByRole('dialog', { name: 'Notice' })).toBeNull()
+  })
+}
