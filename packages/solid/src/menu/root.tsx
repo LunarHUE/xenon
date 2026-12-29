@@ -114,6 +114,8 @@ export function createMenu<Payload>(
       ownedWrite: true,
     }
   )
+  /** The active trigger unmounted while open. No other trigger inherits the popup until it reopens. */
+  const [orphaned, setOrphaned] = createSignal(false, { ownedWrite: true })
   const [layer, setLayer] = createSignal<LayerHandle | undefined>(undefined, { ownedWrite: true })
   let triggers: MenuTriggerEntry[] = []
   const listeners = new Set<() => void>()
@@ -130,9 +132,10 @@ export function createMenu<Payload>(
   let version = 0
   let triggerRead = () => `${base}-trigger`
   let contentRead = () => `${base}-content`
+  const currentTrigger = () => selectedTrigger() ?? (orphaned() ? undefined : triggers[0])
   const triggerId = () => {
     revision()
-    return selectedTrigger()?.id() ?? triggers[0]?.id() ?? triggerRead()
+    return currentTrigger()?.id() ?? triggerRead()
   }
   const contentId = () => {
     revision()
@@ -174,6 +177,11 @@ export function createMenu<Payload>(
     if (props.open === undefined) setInternal(next)
     props.onOpenChange?.(next)
   }
+  /** A controlled owner may ignore a request, so each one replaces the last one's restoration intent. */
+  const close = (shouldRestore = true) => {
+    setRestore(shouldRestore)
+    change(false)
+  }
   if (parent)
     createEffect(
       () => parent.open(),
@@ -181,6 +189,16 @@ export function createMenu<Payload>(
         if (!value && !isServer) setInternal(false)
       }
     )
+  // Close from an effect, because onOpenChange may write app signals and Solid
+  // rejects those writes in onCleanup.
+  createEffect(orphaned, (lost) => {
+    if (lost) change(false)
+  })
+  createEffect(open, (next) => {
+    if (!next || !untrack(orphaned)) return
+    setOrphaned(false)
+    setTrigger(triggers[0]?.element)
+  })
   const life = createPresence({ open, forceMount: () => props.forceMount ?? false })
   /** Builds core navigation and typeahead, renewing the buffer timeout on each search request. */
   const compute = () => {
@@ -242,25 +260,37 @@ export function createMenu<Payload>(
       if (entry.element && !untrack(trigger)) setTrigger(entry.element)
       if (!isServer) setRevision(++version)
       return () => {
+        const active = untrack(currentTrigger) === entry
         triggers = triggers.filter((other) => other !== entry)
-        if (untrack(selectedTrigger) === entry) {
+        if (isServer) return
+        if (active) {
+          const lost = untrack(open)
           setSelectedTrigger(undefined)
-          setTrigger(triggers[0]?.element)
+          setAnchor(undefined)
+          setOrphaned(lost)
+          setTrigger(lost ? undefined : triggers[0]?.element)
         }
-        if (!isServer) setRevision(++version)
+        setRevision(++version)
       }
     },
-    activeTrigger: (entry) => (selectedTrigger() ?? triggers[0]) === entry,
+    adoptTrigger(entry) {
+      if (!entry.element || untrack(trigger)) return
+      if (untrack(orphaned) && (untrack(open) || triggers.length > 1)) return
+      setOrphaned(false)
+      setTrigger(entry.element)
+    },
+    activeTrigger: (entry) => currentTrigger() === entry,
     activate(entry, requested, toggle = false) {
       if (entry.disabled() || !entry.element) return
       const same = context.activeTrigger(entry)
       const wasOpen = untrack(open)
       if (wasOpen && (!same || entry.payload() !== untrack(payload)))
         for (const listener of listeners) listener()
+      setOrphaned(false)
       setSelectedTrigger(entry)
       setTrigger(entry.element)
       setPayload(() => entry.payload())
-      if (toggle && same && wasOpen) change(false)
+      if (toggle && same && wasOpen) close()
       else {
         change(true, requested)
         if (wasOpen) setFocusRevision((value) => value + 1)
@@ -279,6 +309,7 @@ export function createMenu<Payload>(
     },
     open,
     change,
+    close,
     restore,
     engine,
     life,
@@ -292,8 +323,7 @@ export function createMenu<Payload>(
       parent?.dir() ??
       (trigger()?.closest('[dir]')?.getAttribute('dir') === 'rtl' ? 'rtl' : 'ltr'),
     closeAll(shouldRestore = true) {
-      setRestore(shouldRestore)
-      change(false)
+      close(shouldRestore)
       parent?.closeAll(shouldRestore)
     },
     focus,
@@ -344,10 +374,7 @@ export function createMenu<Payload>(
     },
     leave() {
       clearTimeout(hoverTimer)
-      hoverTimer = setTimeout(() => {
-        setRestore(false)
-        change(false)
-      }, 200)
+      hoverTimer = setTimeout(() => close(false), 200)
     },
   }
   if (parent)
@@ -355,8 +382,7 @@ export function createMenu<Payload>(
       parent.registerSub(() =>
         untrack(() => {
           context.resetChildren()
-          setRestore(false)
-          change(false)
+          close(false)
         })
       )
     )
@@ -386,6 +412,7 @@ export function createMenu<Payload>(
           const entry = untrack(selectedTrigger) ?? triggers[0]
           if (!entry?.element || entry.disabled()) return
           if (untrack(open)) for (const listener of listeners) listener()
+          setOrphaned(false)
           setSelectedTrigger(entry)
           setTrigger(entry.element)
           setPayload(() => command.payload)

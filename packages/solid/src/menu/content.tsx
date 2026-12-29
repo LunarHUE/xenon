@@ -213,8 +213,15 @@ export function MenuPositioner(props: MenuPositionerProps): JSX.Element {
         onPointerOutside: dismissOutside,
         onFocusOutside: dismissOutside,
         onDismiss(reason: string) {
-          if (reason === 'escape') context.change(false)
-          else context.closeAll(false)
+          if (reason !== 'escape') {
+            context.closeAll(false)
+            return
+          }
+          // An ignored Menubar switch leaves focus on the trigger it asked for,
+          // which the layer would otherwise preserve as deliberate outside focus.
+          if (context.siblingTriggers().some((element) => element.matches(':focus')))
+            context.trigger()?.focus({ preventScroll: true })
+          context.close()
         },
       },
     })

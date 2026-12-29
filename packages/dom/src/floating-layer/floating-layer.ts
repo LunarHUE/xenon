@@ -77,7 +77,8 @@ export interface FloatingLayerOptions {
   /**
    * Permit restoration on session release when this is topmost and focus is inside
    * the wrapper, on the body, or missing. Defaults to true; outside-focus dismissal
-   * also suppresses restoration. Deliberate focus elsewhere is preserved.
+   * also suppresses restoration, until focus or a press returns inside while open.
+   * Deliberate focus elsewhere is preserved.
    */
   restoreFocus?: boolean
   /** Synchronous Escape hook forwarded to the layer; preventDefault vetoes its dismissal request. */
@@ -208,6 +209,10 @@ export function createFloatingLayer(
     restore = reason !== 'focus-outside'
     options.onDismiss(reason)
   }
+  /** Drop a refused outside-focus request's suppression once the user is back inside. */
+  const resume = (event: Event) => {
+    if (options.open && session?.layer.contains(event)) restore = true
+  }
   /** Preserve stack ownership during exit while disabling new dismissal gestures; queued pointer callbacks retain their snapshot. */
   const layerOptions = () => ({
     escape:
@@ -329,6 +334,7 @@ export function createFloatingLayer(
   }
   /** Defer outside-focus dismissal until focus settles, ignoring pointer-driven focus changes. */
   const focusin = (event: FocusEvent) => {
+    resume(event)
     if (
       pointerDown ||
       options.modal ||
@@ -399,7 +405,9 @@ export function createFloatingLayer(
     target.focus({ preventScroll: true })
   }
   /** Suppress focus-outside requests for the duration of any document pointer gesture. */
-  const pointerdown = () => {
+  const pointerdown = (event: PointerEvent) => {
+    // WebKit does not focus a pressed button, so focusin alone would miss it.
+    resume(event)
     pointerDown = true
     clearTimeout(releasePointerTimer)
     clearTimeout(focusTimer)
@@ -480,7 +488,12 @@ export function createFloatingLayer(
           initialFocus: options.initialFocus,
           restoreFocus: false,
         })
-      } else scope?.update({ contain: options.modal ?? false, restoreFocus: false })
+      } else
+        scope?.update({
+          contain: options.modal ?? false,
+          restoreFocus: false,
+          exiting: !options.open,
+        })
       if (options.open && !previous.open) restore = true
     },
     dispose() {

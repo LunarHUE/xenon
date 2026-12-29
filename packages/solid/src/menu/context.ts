@@ -37,8 +37,10 @@ export interface MenuContextValue {
   triggerElements(): HTMLElement[]
   /** Triggers of adjacent menus that switch from this one. They count as inside, so using one is not an outside dismissal. */
   siblingTriggers(): HTMLElement[]
-  /** Register a possible opener without changing the active trigger. */
+  /** Register a possible opener. Removing the active trigger of an open menu requests closure. */
   registerTrigger(entry: MenuTriggerEntry): () => void
+  /** Use a settled trigger as the default anchor when there is none. Rows that mount as an orphaned menu closes are skipped. */
+  adoptTrigger(entry: MenuTriggerEntry): void
   /** Select an opener, its data, and optional initial edge. Same-trigger click can toggle. */
   activate(entry: MenuTriggerEntry, edge?: 'first' | 'last' | 'content', toggle?: boolean): void
   /** Whether this trigger owns the currently open popup. */
@@ -61,6 +63,8 @@ export interface MenuContextValue {
   open(): boolean
   /** Requests visibility; opening an already-open menu focuses the requested edge without notifying. Closing clears typeahead. */
   change(open: boolean, edge?: 'first' | 'last' | 'content'): void
+  /** Requests closure of this menu, setting focus-restoration intent for this request. Defaults to restoring. */
+  close(restore?: boolean): void
   /** Requests closure recursively through parents, setting focus-restoration intent on each. Defaults to restoring. */
   closeAll(restore?: boolean): void
   /** Whether content release should attempt restoration; consumed by the hosting adapter. */

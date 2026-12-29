@@ -63,9 +63,7 @@ export function MenuTrigger<T extends ValidComponent = 'button', Payload = unkno
   }
   if (!handle) {
     onCleanup(inherited!.registerTrigger(entry))
-    onSettled(() => {
-      if (entry.element && !untrack(inherited!.trigger)) inherited!.setTrigger(entry.element)
-    })
+    onSettled(() => inherited!.adoptTrigger(entry))
   }
   const rest = omit(props as Record<string, unknown>, 'ref', 'id', 'children', 'handle', 'payload')
   /** Only the active opener reports expansion; detached handles remain harmless before attachment. */
