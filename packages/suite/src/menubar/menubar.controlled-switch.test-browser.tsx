@@ -151,4 +151,29 @@ describe('controlled menubar switching', () => {
     expect(m.file).toHaveAttribute('aria-expanded', 'false')
     expect(m.file).toHaveFocus()
   })
+
+  const ignored: [string, (m: Fixture) => Promise<void>][] = [
+    ['hover', (m) => userEvent.hover(m.view)],
+    ['ArrowRight', () => userEvent.keyboard('{ArrowRight}')],
+    ['Tab', () => userEvent.keyboard('{Tab}')],
+    ['outside press', (m) => userEvent.click(m.query.getByText('Outside'))],
+  ]
+  for (const [name, act] of ignored) {
+    test(`Escape returns focus to the open menu's trigger after an ignored ${name} menubar.focus.7`, async () => {
+      let locked = false
+      const m = await mount(() => !locked)
+      await openFile(m)
+      locked = true
+      await act(m)
+      await settle()
+      expect(m.calls.length).toBeGreaterThan(0)
+      expect(m.file).toHaveAttribute('aria-expanded', 'true')
+      locked = false
+      await userEvent.keyboard('{Escape}')
+      await settle()
+      expect(m.calls.at(-1)).toBe(null)
+      expect(m.file).toHaveAttribute('aria-expanded', 'false')
+      expect(m.file).toHaveFocus()
+    })
+  }
 })

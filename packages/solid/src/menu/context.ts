@@ -61,6 +61,8 @@ export interface MenuContextValue {
   open(): boolean
   /** Requests visibility; opening an already-open menu focuses the requested edge without notifying. Closing clears typeahead. */
   change(open: boolean, edge?: 'first' | 'last' | 'content'): void
+  /** Requests closure of this menu, setting focus-restoration intent for this request. Defaults to restoring. */
+  close(restore?: boolean): void
   /** Requests closure recursively through parents, setting focus-restoration intent on each. Defaults to restoring. */
   closeAll(restore?: boolean): void
   /** Whether content release should attempt restoration; consumed by the hosting adapter. */

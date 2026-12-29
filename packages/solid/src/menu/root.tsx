@@ -174,6 +174,11 @@ export function createMenu<Payload>(
     if (props.open === undefined) setInternal(next)
     props.onOpenChange?.(next)
   }
+  /** A controlled owner may ignore a request, so each one replaces the last one's restoration intent. */
+  const close = (shouldRestore = true) => {
+    setRestore(shouldRestore)
+    change(false)
+  }
   if (parent)
     createEffect(
       () => parent.open(),
@@ -260,7 +265,7 @@ export function createMenu<Payload>(
       setSelectedTrigger(entry)
       setTrigger(entry.element)
       setPayload(() => entry.payload())
-      if (toggle && same && wasOpen) change(false)
+      if (toggle && same && wasOpen) close()
       else {
         change(true, requested)
         if (wasOpen) setFocusRevision((value) => value + 1)
@@ -279,6 +284,7 @@ export function createMenu<Payload>(
     },
     open,
     change,
+    close,
     restore,
     engine,
     life,
@@ -292,8 +298,7 @@ export function createMenu<Payload>(
       parent?.dir() ??
       (trigger()?.closest('[dir]')?.getAttribute('dir') === 'rtl' ? 'rtl' : 'ltr'),
     closeAll(shouldRestore = true) {
-      setRestore(shouldRestore)
-      change(false)
+      close(shouldRestore)
       parent?.closeAll(shouldRestore)
     },
     focus,
@@ -344,10 +349,7 @@ export function createMenu<Payload>(
     },
     leave() {
       clearTimeout(hoverTimer)
-      hoverTimer = setTimeout(() => {
-        setRestore(false)
-        change(false)
-      }, 200)
+      hoverTimer = setTimeout(() => close(false), 200)
     },
   }
   if (parent)
@@ -355,8 +357,7 @@ export function createMenu<Payload>(
       parent.registerSub(() =>
         untrack(() => {
           context.resetChildren()
-          setRestore(false)
-          change(false)
+          close(false)
         })
       )
     )
