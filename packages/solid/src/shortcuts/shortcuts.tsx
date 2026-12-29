@@ -185,28 +185,33 @@ export function createShortcut(
     preventDefault: options.preventDefault,
   }
   if (current) onCleanup(current.register(registration))
-  // The server knows neither the platform nor the layout, so hydrate with its defaults.
-  const registry = createHydratedReference(() => current?.registry)
-  const platform = () => {
-    current?.version()
-    return registry()?.platform ?? 'other'
-  }
-  const layout = () => {
-    current?.version()
-    return registry()?.layout
-  }
+  const hydrated = createHydratedManager()
+  const platform = () => hydrated()?.registry.platform ?? 'other'
+  const layout = () => hydrated()?.registry.layout
   const keys = createMemo(() => formatKeys(binding, platform(), layout()))
   const label = createMemo(() => formatLabel(binding, platform(), layout()))
   const aria = createMemo(() => ariaKeyshortcuts(binding, platform(), layout()))
-  const active = createMemo(() => list(current).some((item) => item.registration === registration))
+  const active = createMemo(() =>
+    list(hydrated()).some((item) => item.registration === registration)
+  )
   return { keys, label, ariaKeyshortcuts: aria, active }
 }
 
-/** Tracked list of active shortcuts. */
+/**
+ * Tracked read of the manager for anything rendered. The server has no registry,
+ * platform or layout, so this is undefined until hydration settles.
+ */
+function createHydratedManager(): Accessor<Manager | undefined> {
+  const current = useManager()
+  return createHydratedReference(() => {
+    current?.version()
+    return current
+  })
+}
+
+/** Active shortcuts, or none without a manager. */
 function list(current: Manager | undefined): ActiveShortcut[] {
-  if (!current) return []
-  current.version()
-  return current.registry.list(readShortcutContext(document))
+  return current?.registry.list(readShortcutContext(document)) ?? []
 }
 
 /** Reactive view of the shortcuts that can fire right now. */
@@ -217,8 +222,8 @@ export interface ShortcutsView {
 
 /** Read the active shortcuts for a help overlay or hint footer. */
 export function useShortcuts(): ShortcutsView {
-  const current = useManager()
-  const active = createMemo(() => list(current))
+  const hydrated = createHydratedManager()
+  const active = createMemo(() => list(hydrated()))
   return { list: active }
 }
 

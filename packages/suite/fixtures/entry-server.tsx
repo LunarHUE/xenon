@@ -1,6 +1,8 @@
 import { generateHydrationScript, renderToStream, renderToString } from '@solidjs/web'
 import { RoundOne } from './round-one'
+import { DetachedTriggerFixture, type DetachedTriggerFamily } from './detached-trigger'
 import { Dialogs } from './dialogs'
+import { DialogControlsFixture } from './dialog-controls'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
@@ -13,11 +15,13 @@ import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { ListboxSsrFixture } from './listbox-ssr'
+import { StreamingLoading } from './streaming-loading'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
 import { ShortcutHints } from './shortcut-hints'
 import { RadioGroupSsr } from './radio-group-ssr'
+import { PartIdsFixture } from './part-ids'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
 import { PaginationFixture } from './pagination'
@@ -43,6 +47,17 @@ export function renderPositioning() {
  */
 export function renderDialogs() {
   return generateHydrationScript() + renderToString(() => <Dialogs />)
+}
+
+/** Render an open or closed overlay with a detached trigger, through the string or stream renderer. */
+export async function renderDetachedTrigger(
+  family: DetachedTriggerFamily,
+  before: boolean,
+  stream: boolean,
+  closed: boolean
+) {
+  const view = () => <DetachedTriggerFixture family={family} before={before} closed={closed} />
+  return generateHydrationScript() + (stream ? await renderToStream(view) : renderToString(view))
 }
 
 /**
@@ -125,6 +140,14 @@ export function renderRoutedDialog() {
   return generateHydrationScript() + renderToString(() => <RoutedDialogFixture />)
 }
 
+/** Render an open dialog family with a custom Content ID, through the string or stream renderer. */
+export async function renderDialogControls(family: string, viewport = false, stream = false) {
+  const html = stream
+    ? await renderToStream(() => <DialogControlsFixture family={family} viewport={viewport} />)
+    : renderToString(() => <DialogControlsFixture family={family} viewport={viewport} />)
+  return generateHydrationScript() + html
+}
+
 /** Buffer a stream whose suspended parts arrive after the shell that references them. */
 export async function renderSuspendedParts() {
   return generateHydrationScript() + (await renderToStream(() => <SuspendedParts />))
@@ -142,6 +165,12 @@ export async function renderCommand(stream = false) {
     ? await renderToStream(() => <CommandFixture />)
     : renderToString(() => <CommandFixture />)
   return generateHydrationScript() + html
+}
+
+/** Render parts with author IDs, through the string or stream renderer. */
+export async function renderPartIds(stream: boolean) {
+  const view = () => <PartIdsFixture />
+  return generateHydrationScript() + (stream ? await renderToStream(view) : renderToString(view))
 }
 
 /** Render the initial virtual window before the viewport can be measured. */
@@ -202,5 +231,28 @@ export async function renderShortcutHints(stream = false) {
   const html = stream
     ? await renderToStream(() => <ShortcutHints />)
     : renderToString(() => <ShortcutHints />)
+  return generateHydrationScript() + html
+}
+
+/**
+ * Render one part behind a Loading boundary with Solid's streaming renderer.
+ * @param chunked - Keep late fragments as the separate templates a browser receives over a
+ * chunked response, instead of awaiting the stream, which inlines them.
+ */
+export async function renderStreamingLoading(scene: string, boundary: string, chunked: boolean) {
+  const errors: unknown[] = []
+  const stream = renderToStream(() => <StreamingLoading scene={scene} boundary={boundary} />, {
+    onError: (error) => errors.push(error),
+  })
+  const html = chunked
+    ? await new Promise<string>((resolve) => {
+        let output = ''
+        stream.pipe({
+          write: (chunk: string) => void (output += chunk),
+          end: () => resolve(output),
+        })
+      })
+    : await stream
+  if (errors.length) throw new AggregateError(errors, 'SSR stream failed')
   return generateHydrationScript() + html
 }

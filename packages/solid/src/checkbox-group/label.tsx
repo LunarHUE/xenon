@@ -1,6 +1,6 @@
 import { isServer } from '@solidjs/web'
 import type { ComponentProps, JSX } from '@solidjs/web'
-import { omit, onSettled } from 'solid-js'
+import { omit, onCleanup, onSettled } from 'solid-js'
 import { setRef } from '../internal/host'
 import { spread } from '../spread'
 import { useField, fieldFlags } from '../field/context'
@@ -15,7 +15,7 @@ export function CheckboxGroupLabel(props: CheckboxGroupLabelProps): JSX.Element 
   const id = () => (typeof props.id === 'string' ? props.id : context.ids.label)
   let el: HTMLSpanElement | undefined
   // eslint-disable-next-line solid/reactivity -- server registry stores the live ID accessor
-  if (isServer) context.registerLabel(() => id())
+  if (isServer) onCleanup(context.registerLabel(() => id()))
   onSettled(() => context.registerLabel(id, el))
   return (
     <span

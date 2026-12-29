@@ -9,7 +9,9 @@
 import { hydrate } from '@solidjs/web'
 import { flush } from 'solid-js'
 import { RoundOne } from './round-one'
+import { DetachedTriggerFixture, type DetachedTriggerFamily } from './detached-trigger'
 import { Dialogs } from './dialogs'
+import { DialogControlsFixture } from './dialog-controls'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
@@ -22,11 +24,13 @@ import { FieldLabelToggle } from './field-label-toggle'
 import { RoutedDialogFixture } from './routed-dialog'
 import { ComboboxChildrenFixture } from './combobox-children'
 import { ListboxSsrFixture } from './listbox-ssr'
+import { StreamingLoading } from './streaming-loading'
 import { SuspendedParts } from './suspended-parts'
 import { TabsPanelFixture } from './tabs-panel'
 import { SsrRegistrationFixture } from './ssr-registration'
 import { ShortcutHints } from './shortcut-hints'
 import { RadioGroupSsr } from './radio-group-ssr'
+import { PartIdsFixture } from './part-ids'
 import { SelectSsrFixture, type SelectSsrVariant } from './select-ssr'
 import { CommandFixture } from './command'
 import { PaginationFixture } from './pagination'
@@ -71,6 +75,8 @@ hydrate(
       <CommandFixture />
     ) : query.has('partChildren') ? (
       <PartChildrenFixture />
+    ) : query.has('partIds') ? (
+      <PartIdsFixture />
     ) : query.has('routedDialog') ? (
       <RoutedDialogFixture />
     ) : query.has('fieldLabelToggle') ? (
@@ -95,8 +101,24 @@ hydrate(
       <PositioningFixture />
     ) : query.has('dialogs') ? (
       <Dialogs />
+    ) : query.has('dialogControls') ? (
+      <DialogControlsFixture
+        family={query.get('dialogControls')!}
+        viewport={query.has('viewport')}
+      />
+    ) : query.has('detachedTrigger') ? (
+      <DetachedTriggerFixture
+        family={query.get('detachedTrigger') as DetachedTriggerFamily}
+        before={query.get('placement') === 'before'}
+        closed={query.has('closed')}
+      />
     ) : query.has('radioGroupSsr') ? (
       <RadioGroupSsr />
+    ) : query.has('streamingLoading') ? (
+      <StreamingLoading
+        scene={query.get('streamingLoading')!}
+        boundary={query.get('boundary') ?? 'late'}
+      />
     ) : (
       <RoundOne asyncContent={query.has('async')} />
     ),
