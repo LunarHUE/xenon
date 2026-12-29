@@ -341,6 +341,17 @@ test('a click between inputs in one shadow root survives a DOM change on blur', 
   expect(shadow.activeElement).toBe(input(root, 'next'))
 })
 
+test('a click outside a non-containing scope survives a DOM change on focus', async () => {
+  const root = region('<input id="start">')
+  const outside = region('<input id="next"><p></p>')
+  scope(root, { contain: false })
+  const next = input(outside, 'next')
+  next.addEventListener('focus', () => next.setAttribute('class', 'active'))
+  await userEvent.click(next)
+  await settled()
+  expect(next).toHaveFocus()
+})
+
 test('focus is recovered when blur removes the element it was moving to', async () => {
   const root = region('<input id="start"><input id="next">')
   scope(root)

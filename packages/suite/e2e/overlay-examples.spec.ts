@@ -86,7 +86,7 @@ test.describe('leaving an open submenu', () => {
       await expect(trigger).toHaveAttribute('aria-expanded', 'false')
       await expect(details).toBeVisible()
       await expect(details).toHaveAttribute('aria-checked', input === 'tap' ? 'false' : 'true')
-      if (input === 'hover') await expect(details).toBeFocused()
+      await expect(details).toBeFocused()
     })
 })
 
