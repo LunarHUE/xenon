@@ -138,6 +138,17 @@ export function getLayerElements(document: Document): HTMLElement[] {
 }
 
 /**
+ * Whether Escape should close a passing layer, such as a tooltip, before anything
+ * beneath it. A widget that handles Escape on its own element should leave the event
+ * alone while this is true, so it can bubble to the document's layer stack. False when
+ * the newest layer does not pass outside pointers, or ignores Escape.
+ */
+export function hasEscapablePassLayer(document: Document): boolean {
+  const entry = registries.get(document)?.entries.at(-1)
+  return !!entry && passes(entry) && entry.options.escape !== 'ignore'
+}
+
+/**
  * Call the listener synchronously after every layer registration or disposal in
  * the document. Adds no document listeners. Returns an idempotent unsubscribe.
  */
