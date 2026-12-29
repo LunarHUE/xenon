@@ -2,7 +2,7 @@ import { Portal, isServer } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
 import { For, createContext, useContext } from 'solid-js'
 
-/** Nearest native modal host. Descendant portals wait for this host to attach. */
+/** Nearest modal overlay host. Descendant portals wait for this host to attach. */
 export const OverlayPortalMountContext = /* @__PURE__ */ createContext<
   (() => Element | undefined) | null
 >(null)
@@ -12,7 +12,7 @@ export interface OverlayPortalProps {
   /**
    * Explicit mount element. By default, mounts within the nearest overlay modal
    * host, or the document body outside one. Keep nonmodal descendants inside
-   * their native modal host so the browser does not mark them inert.
+   * their modal host so they are not inert.
    */
   container?: Element
   /** Overlay contents. Their Solid context and ownership remain with the caller. */
