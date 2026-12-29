@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.3.3
+
+### Patch Changes
+
+- [#297](https://github.com/LunarHUE/xenon/pull/297) [`9924266`](https://github.com/LunarHUE/xenon/commit/9924266d96244323795234bc38f9c4a989fc089d) Thanks [@tristendillon](https://github.com/tristendillon)! - `Combobox.Content` and `Combobox.Viewport` now create their children once instead of three times. An open Combobox with explicit items hydrates from server HTML without hydration key misses.
+
+- [#306](https://github.com/LunarHUE/xenon/pull/306) [`3e9f4b0`](https://github.com/LunarHUE/xenon/commit/3e9f4b0293be949440b7c22107f30599a6306ed8) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered `Command` markup now shows the `Command.Item` children that match the query, along with their group and the highlight. `Command.Empty` stays hidden unless nothing matches.
+
+- [#307](https://github.com/LunarHUE/xenon/pull/307) [`020276f`](https://github.com/LunarHUE/xenon/commit/020276fbaa2d53746b77b0a1584a72be1fa2d167) Thanks [@tristendillon](https://github.com/tristendillon)! - A server-rendered `Listbox` with `Listbox.Item` children no longer carries `data-empty`, marks its disabled options with `aria-disabled` and `data-disabled`, and puts the tab stop and `data-highlighted` on the active option before hydration.
+
+- [#315](https://github.com/LunarHUE/xenon/pull/315) [`3365078`](https://github.com/LunarHUE/xenon/commit/336507802bca62e102aa8524a315eaad4c12dc69) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered triggers connected with `createHandle()` now have the same open state and ARIA references as inline triggers when their overlay starts open. Hydrating the page no longer closes an open `Tooltip` or `HoverCard`, or hides an open `Popover`, whose detached trigger comes after its root.
+
+- [#317](https://github.com/LunarHUE/xenon/pull/317) [`4f94ee2`](https://github.com/LunarHUE/xenon/commit/4f94ee2926b3bc3eb5251ca8437bef69167b994a) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered Dialog, AlertDialog and Drawer triggers now set `aria-controls` to the `id` you pass to `Content`. Before, it pointed at a generated ID that wasn't on the page until hydration.
+
+- [#310](https://github.com/LunarHUE/xenon/pull/310) [`ff9873a`](https://github.com/LunarHUE/xenon/commit/ff9873a44284558295ca6b24b30c67d5fc937deb) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered shortcut hints now switch to Apple keys after hydrating on a Mac or iOS device. `aria-keyshortcuts` on `Command.Item` and the `createShortcut` handle's `keys`, `label` and `ariaKeyshortcuts` match the key that fires, instead of staying on `Control`.
+
+- [#316](https://github.com/LunarHUE/xenon/pull/316) [`313047d`](https://github.com/LunarHUE/xenon/commit/313047d0a9d4e1ce2eb647d536dfb1034d1767b6) Thanks [@tristendillon](https://github.com/tristendillon)! - `useShortcuts().list()` and a `createShortcut` handle's `active()` now start empty and false while hydrating, as on the server, then show the live shortcuts. Server-rendered help lists no longer log hydration key misses or lose rows, and attributes bound to `active()` no longer stay `false`.
+
+- [#321](https://github.com/LunarHUE/xenon/pull/321) [`a2301b0`](https://github.com/LunarHUE/xenon/commit/a2301b003097a8814f95119047e059e7162af250) Thanks [@tristendillon](https://github.com/tristendillon)! - A server-rendered disabled `Tabs.Tab` that becomes enabled while the page hydrates, such as from `onSettled`, no longer keeps `data-disabled` and its disabled styling.
+
+- [#313](https://github.com/LunarHUE/xenon/pull/313) [`c8aa0ae`](https://github.com/LunarHUE/xenon/commit/c8aa0ae0c36122f92495f467c48f8556d54af4da) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered Tabs whose selected value has no tab now show the first enabled tab and its panel, as a client render does. Hydration no longer leaves a second panel visible or a second tab selected, including when a tab streams in late.
+
+- [#304](https://github.com/LunarHUE/xenon/pull/304) [`3051607`](https://github.com/LunarHUE/xenon/commit/3051607ea3a5559647af9d717575b49953c1fdb2) Thanks [@tristendillon](https://github.com/tristendillon)! - A server-rendered `Tabs.Panel` with focusable content no longer keeps `tabindex="0"` after hydration, so Tab moves from the selected tab straight to that content.
+
+- [#298](https://github.com/LunarHUE/xenon/pull/298) [`9b60227`](https://github.com/LunarHUE/xenon/commit/9b602276f40d509b265d1e76b4313275dbc00c08) Thanks [@tristendillon](https://github.com/tristendillon)! - Render `<Loading>` passed directly as children to Combobox.Content, Combobox.Viewport and the Popover, HoverCard, Tooltip, Dialog, AlertDialog, Drawer, Menu, ContextMenu, Calendar, RangeCalendar, Pagination and TagsInput roots, instead of refetching in a loop. A children callback on these parts must declare its parameter, since a function whose `length` is 0 is now rendered as content.
+
+- [#312](https://github.com/LunarHUE/xenon/pull/312) [`45f7813`](https://github.com/LunarHUE/xenon/commit/45f78134ff86c0766ac53a71e666ba971d0af5a4) Thanks [@tristendillon](https://github.com/tristendillon)! - Calendar and RangeCalendar parts, `Editable.Preview` and `Toast.Action` now create their JSX children once instead of two or three times. Server-rendered custom calendar grids, previews and toast actions hydrate without hydration key misses.
+
+- [#301](https://github.com/LunarHUE/xenon/pull/301) [`d63e8aa`](https://github.com/LunarHUE/xenon/commit/d63e8aa108d00a11c8594fded3d35020cfa338f2) Thanks [@tristendillon](https://github.com/tristendillon)! - Server rendering Select, Combobox, Menubar, a virtual Command or Listbox, or an overlay with a `handle` no longer logs Solid's `[SERVER_WRITE]` warning. The server HTML is the same as before.
+
+- [#305](https://github.com/LunarHUE/xenon/pull/305) [`8e24bf7`](https://github.com/LunarHUE/xenon/commit/8e24bf7cc92761162d555e937b7903c6747681fa) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered RadioGroup items are now keyboard reachable before hydration, with Tab landing on the checked radio or the first enabled one. Disabled items render `disabled` or `aria-disabled` in the server HTML, so they can't be selected before hydration.
+
+- [#308](https://github.com/LunarHUE/xenon/pull/308) [`f0095f7`](https://github.com/LunarHUE/xenon/commit/f0095f755a9b8afece6a2ed6acf9564f4f09a77c) Thanks [@tristendillon](https://github.com/tristendillon)! - Point `ScrollArea.Scrollbar`'s `aria-controls` at a Viewport with a custom `id` when the Scrollbar comes first in server HTML, and after hydration when the Viewport suspends inside `<Loading>` during streaming SSR.
+
+- [#303](https://github.com/LunarHUE/xenon/pull/303) [`09d7aa2`](https://github.com/LunarHUE/xenon/commit/09d7aa29cb380a7d0d2cf18471c377a660c35024) Thanks [@tristendillon](https://github.com/tristendillon)! - Fix server-rendered `Select` triggers that did nothing after hydration. A server-rendered `Select` with `defaultOpen` no longer throws and stops the rest of the page from updating.
+
+- [#318](https://github.com/LunarHUE/xenon/pull/318) [`ad931a6`](https://github.com/LunarHUE/xenon/commit/ad931a637c39b486bb315a4f5af4543848c9e4f8) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered Tabs, Accordion and Collapsible parts with your own `id` now point `aria-controls` and `aria-labelledby` at that `id` before hydration. Tab panels and accordion regions keep their accessible names in the server HTML.
+
+- [#319](https://github.com/LunarHUE/xenon/pull/319) [`18b16b4`](https://github.com/LunarHUE/xenon/commit/18b16b4471bb2cc5a3977accaff9eecda28049bc) Thanks [@tristendillon](https://github.com/tristendillon)! - Fix parts that resolve inside a streamed `<Loading>` boundary keeping internal `xenon-field-*` and `xenon-resizable-*` values in their attributes after hydration. Late Resizable panels and handles work again, and late labels, triggers and popup content keep correct ARIA references.
+
+- [#295](https://github.com/LunarHUE/xenon/pull/295) [`ad0df78`](https://github.com/LunarHUE/xenon/commit/ad0df78050fd1bc7ab0c2c710c7ce7c15a27f64f) Thanks [@tristendillon](https://github.com/tristendillon)! - Point NumberField labels and steppers, and Menu.Content's accessible name, at the right element after hydration when NumberField.Input, Menu.SubTrigger or Menu.Trigger suspends inside `<Loading>` during streaming SSR.
+
+- [#309](https://github.com/LunarHUE/xenon/pull/309) [`661e78c`](https://github.com/LunarHUE/xenon/commit/661e78c60ae949f0e9851eccec5e1b46500794d2) Thanks [@tristendillon](https://github.com/tristendillon)! - A server-rendered toast added without an `id` now has the same generated ID in the HTML and in `record.id` after hydration. `aria-labelledby` and `aria-describedby` no longer point at missing elements when you build part IDs from `record.id`.
+
+- [#302](https://github.com/LunarHUE/xenon/pull/302) [`046f63e`](https://github.com/LunarHUE/xenon/commit/046f63ec701e26ec509935d3c8ce1aa02b869678) Thanks [@tristendillon](https://github.com/tristendillon)! - A server-rendered toast with an element, fragment or component inside `Toast.Title` or `Toast.Description` no longer makes `hydrate()` throw and leave the page inert. Both parts now create their children once per toast instead of on every read.
+
+- [#299](https://github.com/LunarHUE/xenon/pull/299) [`0796e9a`](https://github.com/LunarHUE/xenon/commit/0796e9ab411f05aca95f1da1aa775d35692e29bb) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered ToggleGroup items can now be reached with Tab before JavaScript loads. Disabled items are marked as disabled in that HTML, and `as="div"` items have `role="button"` and no `type`.
+- Updated dependencies []:
+  - @xenon-ui/core@0.3.3
+  - @xenon-ui/dom@0.3.3
+
 ## 0.3.2
 
 ### Patch Changes
