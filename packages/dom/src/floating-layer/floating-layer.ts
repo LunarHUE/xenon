@@ -53,7 +53,8 @@ export interface FloatingLayerOptions {
   modal?: boolean
   /**
    * Initial target within content, or false to skip initial placement, following
-   * {@link registerFocusScope}. Read only when a new focus scope is registered.
+   * {@link registerFocusScope}. Applied when the session is first positioned, and
+   * again when a nonmodal session reopens before its exit finishes.
    */
   initialFocus?: HTMLElement | false
   /** Preferred same-document focus return target; unusable targets fall back to trigger, opener, then ancestors. */
@@ -107,7 +108,8 @@ export interface FloatingLayer {
    * Replace options synchronously; omitted optional settings revert to defaults.
    * Changed content, modal value, or explicit parent releases and recreates an
    * active session, including focus/modal registrations. Other changes retain
-   * the session; initialFocus is not reapplied to an existing focus scope.
+   * the session. Reopening a nonmodal session during its exit places initial focus
+   * again; other updates do not reapply it.
    * No-op after disposal. Updates invalidate pending focus/native-close checks.
    */
   update(options: FloatingLayerOptions): void
@@ -505,6 +507,12 @@ export function createFloatingLayer(
         if (!branches.has(element)) branches.set(element, session!.layer.registerBranch(element))
       }
       session!.returnFocus = options.finalFocus ?? options.trigger ?? session!.opener
+      // A trap keeps focus inside through exit, but a nonmodal session can lose it to the trigger.
+      // Replacing the scope on reopen places initial focus again.
+      if (options.open && !previous.open && !options.modal) {
+        scope?.dispose()
+        scope = undefined
+      }
       if (options.positioned && !scope) {
         scope = registerFocusScope(options.content, {
           contain: options.modal ?? false,

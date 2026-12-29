@@ -144,3 +144,78 @@ describe('returning focus from an unmounted overlay', () => {
       expect(document.querySelector('output')).toHaveTextContent('1')
     })
 })
+
+/** Shared by the three menu families. The submenu trigger is not the active item. */
+const Submenu = () => (
+  <Menu.Positioner>
+    <Menu.Content aria-label="Actions">
+      <Menu.Item>Copy</Menu.Item>
+      <Menu.Sub defaultOpen>
+        <Menu.SubTrigger>Export</Menu.SubTrigger>
+        <Menu.Positioner>
+          <Menu.Content aria-label="Formats">
+            <Menu.Item>PDF</Menu.Item>
+          </Menu.Content>
+        </Menu.Positioner>
+      </Menu.Sub>
+    </Menu.Content>
+  </Menu.Positioner>
+)
+const nested: Record<string, { render(): JSX.Element; open?(): void }> = {
+  Menu: {
+    render: () => (
+      <Menu defaultOpen>
+        <Menu.Trigger>Open</Menu.Trigger>
+        <Submenu />
+      </Menu>
+    ),
+  },
+  ContextMenu: {
+    open: surfaces.ContextMenu!.open,
+    render: () => (
+      <ContextMenu>
+        <ContextMenu.Trigger data-region>Region</ContextMenu.Trigger>
+        <Submenu />
+      </ContextMenu>
+    ),
+  },
+  Menubar: {
+    render: () => (
+      <Menubar defaultValue="file">
+        <Menubar.Menu value="file">
+          <Menubar.Trigger>File</Menubar.Trigger>
+          <Submenu />
+        </Menubar.Menu>
+      </Menubar>
+    ),
+  },
+}
+
+// Focusing the submenu trigger writes the parent menu's own active-item signal.
+describe('returning focus from an unmounted submenu', () => {
+  for (const [name, surface] of Object.entries(nested))
+    test(`${name} focuses the submenu trigger outside onCleanup`, async () => {
+      const [shown, setShown] = createSignal(true)
+      render(() => <Show when={shown()}>{surface.render()}</Show>)
+      flush()
+      surface.open?.()
+      flush()
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      flush()
+      expect(document.activeElement).toHaveTextContent('PDF')
+
+      const during: [string | null, number][] = []
+      const focusin = (event: FocusEvent) => {
+        during.push([(event.target as HTMLElement).textContent, running.cleanups])
+      }
+      document.addEventListener('focusin', focusin)
+      try {
+        setShown(false)
+        flush()
+      } finally {
+        document.removeEventListener('focusin', focusin)
+      }
+      expect(during[0]).toEqual(['Export', 0])
+      expect(document.querySelector('[role="menu"]')).toBeNull()
+    })
+})
