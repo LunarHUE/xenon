@@ -103,6 +103,19 @@ describe('outside contextmenu dismissal', () => {
     contextmenu()
     expect(outside).toHaveBeenCalledOnce()
   })
+
+  test('reaches the layer beneath one that passes outside presses, except on its own element', () => {
+    const outside = vi.fn()
+    const content = element()
+    const trigger = element()
+    layer({ onContextMenuOutside: outside })
+    layer({ outsidePointer: 'pass' }, content).registerBranch(trigger)
+    contextmenu(content)
+    expect(outside).not.toHaveBeenCalled()
+    contextmenu(trigger)
+    contextmenu()
+    expect(outside).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('outside pointer dismissal', () => {

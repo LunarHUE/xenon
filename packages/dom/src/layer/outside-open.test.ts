@@ -87,6 +87,7 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()
   document.body.replaceChildren()
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -267,5 +268,98 @@ describe('outside-press policies', () => {
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
     )
     expect([popover.open, menu.open]).toEqual([true, false])
+  })
+})
+
+describe('a layer that passes outside presses through', () => {
+  /** A tooltip-like layer whose trigger closes it on pointerdown, before the release. */
+  function hint(extra: Extra = {}) {
+    const tip = floating('click', { passOutsidePointer: true, ...extra })
+    tip.trigger.addEventListener('pointerdown', () => tip.set(false))
+    return tip
+  }
+
+  test('an outside press dismisses the layer beneath and leaves it open', () => {
+    const lower = floating('click')
+    lower.set(true)
+    const tip = hint()
+    tip.set(true)
+    press(document.body)
+    expect([lower.open, tip.open]).toEqual([false, true])
+    expect(tip.dismissals).toEqual([])
+  })
+
+  test('a press on its trigger dismisses the layer beneath although it closes mid-gesture', () => {
+    const lower = floating('click')
+    lower.set(true)
+    const tip = hint()
+    tip.set(true)
+    pointer('pointerdown', tip.trigger)
+    expect(tip.open).toBe(false)
+    pointer('pointerup', tip.trigger)
+    vi.runAllTimers()
+    expect(lower.dismissals).toEqual(['pointer-outside'])
+  })
+
+  test('opening it during a press neither cancels the press nor counts as a handoff', () => {
+    const parent = floating('click')
+    parent.set(true)
+    const child = floating('click', () => ({ parent: parent.layer }))
+    child.set(true)
+    const tip = hint()
+    pointer('pointerdown', document.body)
+    tip.set(true)
+    pointer('pointerup', document.body)
+    vi.runAllTimers()
+    expect([parent.open, child.open]).toEqual([true, false])
+  })
+
+  test('a press that starts or ends in its content keeps the layer beneath open', () => {
+    const lower = floating('click')
+    lower.set(true)
+    const tip = hint()
+    tip.set(true)
+    press(tip.item)
+    pointer('pointerdown', document.body)
+    pointer('pointerup', tip.item)
+    vi.runAllTimers()
+    expect([lower.open, tip.open]).toEqual([true, true])
+  })
+
+  test('a press on its trigger inside the layer beneath keeps that layer open', () => {
+    const lower = floating('click')
+    lower.set(true)
+    const tip = hint()
+    lower.item.append(tip.trigger)
+    tip.set(true)
+    pointer('pointerdown', tip.trigger)
+    pointer('pointerup', tip.trigger)
+    vi.runAllTimers()
+    expect(lower.open).toBe(true)
+  })
+
+  test('the layer beneath still restores focus when it closes', () => {
+    // jsdom has no layout, so report every element as rendered and focusable.
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+      {} as DOMRect,
+    ] as unknown as DOMRectList)
+    const lower = floating('click')
+    lower.set(true)
+    hint({ restoreFocus: false }).set(true)
+    lower.item.focus()
+    press(document.body)
+    expect(lower.open).toBe(false)
+    expect(document.activeElement).toBe(lower.trigger)
+  })
+
+  test('Escape still goes to it first', () => {
+    const lower = floating('click')
+    lower.set(true)
+    const tip = hint()
+    tip.set(true)
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    )
+    expect([lower.open, tip.open]).toEqual([true, false])
   })
 })

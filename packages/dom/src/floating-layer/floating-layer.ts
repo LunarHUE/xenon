@@ -64,6 +64,12 @@ export interface FloatingLayerOptions {
   closeOnOutside?: boolean
   /** Also dismiss when a contextmenu event lands outside while open. Defaults to false. */
   closeOnContextMenuOutside?: boolean
+  /**
+   * Let outside presses reach the layers beneath, through exit too, instead of
+   * dismissing or shielding. For hints such as tooltips. Overrides closeOnOutside.
+   * Defaults to false.
+   */
+  passOutsidePointer?: boolean
   /** Allow deferred outside-focus dismissal for positioned, nonmodal, open top layers. Defaults to true. */
   closeOnFocusOutside?: boolean
   /** Bridge nonmodal trigger/first-content Tab edges across portal DOM order. Defaults to false. */
@@ -206,8 +212,11 @@ export function createFloatingLayer(
   const layerOptions = () => ({
     escape:
       options.open && options.closeOnEscape !== false ? ('dismiss' as const) : ('ignore' as const),
-    outsidePointer:
-      options.open && options.closeOnOutside !== false ? ('dismiss' as const) : ('ignore' as const),
+    outsidePointer: options.passOutsidePointer
+      ? ('pass' as const)
+      : options.open && options.closeOnOutside !== false
+        ? ('dismiss' as const)
+        : ('ignore' as const),
     onEscapeKeyDown: options.onEscapeKeyDown,
     onPointerOutside: options.onPointerOutside,
     onContextMenuOutside:
