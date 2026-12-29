@@ -42,6 +42,13 @@ export interface LayerOptions {
    */
   onPointerOutside?: (event: LayerPointerOutsideEvent) => void
   /**
+   * Requests dismissal when a contextmenu event lands outside this layer while it is
+   * topmost. Omission leaves the layer open. Ancestors that also set this count as
+   * inside, so a submenu ignores right clicks on its parent menu. Runs synchronously during capture, before
+   * the target can open its own menu, and never cancels the native event.
+   */
+  onContextMenuOutside?: (event: MouseEvent) => void
+  /**
    * Requests dismissal with Escape keydown or outside pointerup. Escape is synchronous
    * and its default is prevented first; pointers run after dispatch without canceling
    * native defaults. This callback does not dispose the layer or change the DOM.
@@ -370,6 +377,24 @@ function createRegistry(document: Document): Registry {
     }, 0)
     pointerTimers.add(timer)
   }
+  /**
+   * Uses the contextmenu event because an open native menu can swallow the pointerup
+   * that a pointer gesture would wait for.
+   */
+  const contextmenu = (event: MouseEvent) => {
+    const entry = registry.entries.at(-1)
+    if (!entry?.options.onContextMenuOutside) return
+    const targets = eventTargets(event, document)
+    if (!targets || excludedPointer(document, targets)) return
+    // A submenu closes its whole chain, so a right click on a parent menu is not outside.
+    for (
+      let current: Entry | undefined = entry;
+      current?.options.onContextMenuOutside;
+      current = current.parent
+    )
+      if (contains(registry, current, targets)) return
+    entry.options.onContextMenuOutside(event)
+  }
   let composing = false
   let compositionTimer: ReturnType<typeof setTimeout> | undefined
   const start = () => {
@@ -417,6 +442,7 @@ function createRegistry(document: Document): Registry {
       document.removeEventListener('compositionstart', start, true)
       document.removeEventListener('compositionend', end, true)
       document.removeEventListener('keydown', keydown)
+      document.removeEventListener('contextmenu', contextmenu, true)
       document.removeEventListener('pointerdown', pointerdown, true)
       document.removeEventListener('pointerup', pointerup, true)
       document.removeEventListener('pointercancel', pointercancel, true)
@@ -428,6 +454,7 @@ function createRegistry(document: Document): Registry {
   document.addEventListener('compositionstart', start, true)
   document.addEventListener('compositionend', end, true)
   document.addEventListener('keydown', keydown)
+  document.addEventListener('contextmenu', contextmenu, true)
   document.addEventListener('pointerdown', pointerdown, true)
   document.addEventListener('pointerup', pointerup, true)
   document.addEventListener('pointercancel', pointercancel, true)

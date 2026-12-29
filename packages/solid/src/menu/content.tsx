@@ -173,6 +173,7 @@ export function MenuPositioner(props: MenuPositionerProps): JSX.Element {
         initialFocus: context.initial(),
         finalFocus: context.trigger(),
         restoreFocus: context.restore(),
+        closeOnContextMenuOutside: context.contextMenu,
         onDismiss(reason: string) {
           if (reason === 'escape') context.change(false)
           else context.closeAll(false)
