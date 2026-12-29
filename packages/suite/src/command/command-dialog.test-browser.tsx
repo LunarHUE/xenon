@@ -1,5 +1,6 @@
 import { render } from '@solidjs/web'
 import { Command, useCommand } from '@xenon-ui/solid/command'
+import type { CommandDialogProps } from '@xenon-ui/solid/command'
 import { Dialog } from '@xenon-ui/solid/dialog'
 import { createSignal, flush, Show } from 'solid-js'
 import { expect, onTestFinished, test, vi } from 'vitest'
@@ -25,13 +26,13 @@ function Items() {
   )
 }
 
-async function setup() {
+async function setup(contentProps?: CommandDialogProps['contentProps']) {
   const container = document.createElement('div')
   document.body.append(container)
   const change = vi.fn()
   const dispose = render(
     () => (
-      <Command.Dialog defaultOpen onOpenChange={change}>
+      <Command.Dialog defaultOpen onOpenChange={change} contentProps={contentProps}>
         <Command.Input aria-label="Search" />
         <Command.List>
           <Items />
@@ -166,3 +167,26 @@ test.each([
     expect(document.activeElement).toBe(opener)
   }
 )
+
+test('the open shortcut reopens a palette that is still exiting', async () => {
+  const style = document.createElement('style')
+  // Far longer than the test, so every press after closing lands mid-exit.
+  style.textContent = `.exiting { transition: opacity 60s linear }
+    .exiting[data-state='closed'] { opacity: 0 }`
+  document.head.append(style)
+  onTestFinished(() => style.remove())
+  const s = await setup({ class: 'exiting' })
+  const content = document.querySelector('.exiting')!
+  const toggle = () => userEvent.keyboard('{Control>}k{/Control}')
+
+  await toggle()
+  await expect.poll(() => content.getAttribute('data-state')).toBe('closed')
+  await toggle()
+  await expect.poll(() => content.getAttribute('data-state')).toBe('open')
+  expect(content.isConnected).toBe(true)
+  await expect.poll(() => document.activeElement === s.input()).toBe(true)
+  expect(document.querySelector('dialog')!.matches(':modal')).toBe(true)
+  await toggle()
+  await expect.poll(() => content.getAttribute('data-state')).toBe('closed')
+  expect(s.change.mock.calls).toEqual([[false], [true], [false]])
+})

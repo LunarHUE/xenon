@@ -62,7 +62,7 @@ against.
 
 ### Dismissal and layering
 
-- [x] `shortcuts.dismissal.1` Given a modal `<dialog>` opened with `showModal()`, then a global `j` does not fire while it is open, a `j` scoped inside it does, and the global one fires again after it closes. (browser-only) [html, xenon]
+- [x] `shortcuts.dismissal.1` Given a modal `<dialog>` opened with `showModal()`, then a global `j` does not fire while it is open, a `j` scoped inside it does, and the global one fires again after it closes, including while a Xenon modal's exit animation is still running. (browser-only) [html, xenon]
 - [x] `shortcuts.dismissal.2` Given an open Xenon dialog, when Escape is pressed inside it, then the dialog closes exactly once and a registered global Escape binding does not also fire. [xenon]
 - [x] `shortcuts.dismissal.3` Given an open non-modal Xenon popover or menu, then global shortcuts other than Escape keep firing, and Escape bindings stay quiet until it closes. [xenon]
 - [x] `shortcuts.dismissal.4` Given a native modal `<dialog>` that Xenon did not open, then it suppresses global bindings the same way a Xenon dialog does. (browser-only) [html, xenon]
