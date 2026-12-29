@@ -188,8 +188,14 @@ interface Context {
   beforeChange(listener: () => void): () => void
   /** Select a registered trigger and request opening or toggling. */
   activate(entry: TriggerEntry, toggle: boolean): void
-  /** Registers a trigger identity. Removal replaces an active removed trigger with the first remaining entry on the client. */
-  registerTrigger(entry: TriggerEntry): () => void
+  /**
+   * Registers a trigger identity. On the client, removing the active trigger selects the
+   * first remaining entry. With closeOnRemove, an open popover without an Anchor requests
+   * closure instead, and no other trigger becomes active.
+   */
+  registerTrigger(entry: TriggerEntry, closeOnRemove?: boolean): () => void
+  /** Uses a settled trigger as the default anchor when there is none. Rows that mount as an orphaned popover closes are skipped. */
+  adoptTrigger(entry: TriggerEntry): void
   /** Tests the selected host, or the first registered entry when no host has been selected. */
   activeTrigger(entry: {
     /** Visible trigger host compared with the selected trigger. */
@@ -260,6 +266,8 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
   const [trigger, setTrigger] = createSignal<HTMLElement | undefined>(undefined, {
     ownedWrite: true,
   })
+  /** The active trigger unmounted while open. No other trigger inherits the popup until it reopens. */
+  const [orphaned, setOrphaned] = createSignal(false, { ownedWrite: true })
   let triggers: TriggerEntry[] = []
   const [payload, setPayload] = createSignal<unknown | undefined>(undefined, { ownedWrite: true })
   const listeners = new Set<() => void>()
@@ -276,6 +284,7 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
     ) {
       for (const listener of listeners) listener()
     }
+    setOrphaned(false)
     setTrigger(nextTrigger)
     setPayload(() => nextPayload)
   }
@@ -310,6 +319,19 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
     if (own.open === undefined) setInternal(next)
     own.onOpenChange?.(next)
   }
+  // Close from an effect, because onOpenChange may write app signals and Solid
+  // rejects those writes in onCleanup. An Anchor still places the popover, so keep it.
+  createEffect(
+    () => orphaned() && !anchor(),
+    (lost) => {
+      if (lost) change(false)
+    }
+  )
+  createEffect(open, (next) => {
+    if (!next || !untrack(orphaned)) return
+    setOrphaned(false)
+    setTrigger(triggers[0]?.element)
+  })
   const life = createPresence({ open, forceMount: () => own.forceMount ?? false })
   const compute = () => {
     return popover({
@@ -346,17 +368,27 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    registerTrigger(entry) {
+    registerTrigger(entry, closeOnRemove = false) {
       triggers.push(entry)
       if (!isServer) setRevision(++version)
       return () => {
         triggers = triggers.filter((item) => item !== entry)
-        if (!isServer) setRevision(++version)
-        if (!isServer && untrack(trigger) === entry.element) setTrigger(triggers[0]?.element)
+        if (isServer) return
+        setRevision(++version)
+        if (untrack(trigger) !== entry.element) return
+        const lost = closeOnRemove && untrack(open)
+        setOrphaned(lost)
+        setTrigger(lost ? undefined : triggers[0]?.element)
       }
     },
+    adoptTrigger(entry) {
+      if (!entry.element || untrack(trigger)) return
+      if (untrack(orphaned) && (untrack(open) || triggers.length > 1)) return
+      setOrphaned(false)
+      setTrigger(entry.element)
+    },
     activeTrigger(entry) {
-      return trigger() ? trigger() === entry.element : triggers[0] === entry
+      return trigger() ? trigger() === entry.element : !orphaned() && triggers[0] === entry
     },
     anchor,
     setAnchor,
@@ -447,7 +479,7 @@ function buttonProps(part: AnyPart, props: Record<string, unknown>) {
  * selects it and requests open without remounting content. Only the active trigger
  * receives expanded=true and generated aria-controls while open. Before a host is
  * selected, the first registered trigger is active. Removing the selected trigger
- * selects the first remaining entry on the client.
+ * closes an open popover unless an Anchor still places it.
  * Author handlers can cancel activation through Button/spread, and disabled/pending
  * Button policy gates it. Literal hosts defer SSR controls associations; custom
  * components and triggers outside the root's subtree read the current association
@@ -469,15 +501,13 @@ export function PopoverTrigger<T extends ValidComponent = 'button', Payload = un
     payload: () => props.payload,
   }
   const register = (value: Context) => {
-    const release = value.registerTrigger(entry)
-    if (entry.element && !untrack(value.trigger)) value.setTrigger(entry.element)
+    const release = value.registerTrigger(entry, true)
+    value.adoptTrigger(entry)
     return release
   }
   if (!handle) {
-    onCleanup(inherited!.registerTrigger(entry))
-    onSettled(() => {
-      if (entry.element && !untrack(inherited!.trigger)) inherited!.setTrigger(entry.element)
-    })
+    onCleanup(inherited!.registerTrigger(entry, true))
+    onSettled(() => inherited!.adoptTrigger(entry))
   }
   const rest = omit(props as Record<string, unknown>, 'ref', 'children', 'handle', 'payload', 'id')
   const part = () => {
