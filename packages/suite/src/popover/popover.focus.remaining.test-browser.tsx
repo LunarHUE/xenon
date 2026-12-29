@@ -166,3 +166,53 @@ test('dialog.focus.26: programmatic opening without a trigger restores the unrel
   await expect.poll(() => view.queryByRole('dialog')).toBeNull()
   expect(origin).toHaveFocus()
 })
+
+for (const leave of ['Tab', 'a programmatic move'] as const)
+  for (const close of ['click', 'Enter'] as const)
+    test(`popover.pointer.2: Close by ${close} returns focus after ${leave} outside was refused`, async () => {
+      const [open, setOpen] = createSignal(false)
+      const [dirty, setDirty] = createSignal(true)
+      let refused = 0
+      const view = mount(() => (
+        <>
+          <Popover
+            open={open()}
+            onOpenChange={(next) => {
+              if (!next && dirty()) refused++
+              else setOpen(next)
+            }}
+          >
+            <Popover.Trigger>Edit name</Popover.Trigger>
+            <Popover.Positioner>
+              <Popover.Content aria-label="Name editor">
+                <Popover.Close>Close</Popover.Close>
+              </Popover.Content>
+            </Popover.Positioner>
+          </Popover>
+          <input aria-label="Outside" />
+        </>
+      ))
+      const trigger = view.getByRole('button', { name: 'Edit name' })
+      const outside = view.getByRole('textbox', { name: 'Outside' })
+      await userEvent.click(trigger)
+      const closeButton = view.getByRole('button', { name: 'Close popover' })
+      await expect.poll(() => document.activeElement).toBe(closeButton)
+      // Let the opening click finish so its pointer gesture no longer masks focus changes.
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      if (leave === 'Tab') await userEvent.keyboard('{Tab}')
+      else outside.focus()
+      await expect.poll(() => refused).toBe(1)
+      expect(outside).toHaveFocus()
+      expect(view.getByRole('dialog')).toBeVisible()
+
+      setDirty(false)
+      flush()
+      if (close === 'click') await userEvent.click(closeButton)
+      else {
+        closeButton.focus()
+        await userEvent.keyboard('{Enter}')
+      }
+      await expect.poll(() => view.queryByRole('dialog')).toBeNull()
+      await expect.poll(() => document.activeElement).toBe(trigger)
+    })
