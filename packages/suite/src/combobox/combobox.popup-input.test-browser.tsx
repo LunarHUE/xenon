@@ -240,3 +240,43 @@ test('Viewport callbacks can render the collection without receiving a second it
   await userEvent.keyboard('no match')
   await vi.waitFor(() => expect(view.queryAllByRole('option')).toHaveLength(0))
 })
+
+for (const activation of ['click', 'Enter'] as const) {
+  test(`combobox.focus.12: reopening with ${activation} during the exit focuses the popup input`, async () => {
+    const style = document.createElement('style')
+    style.textContent = `
+      [aria-label='Choose framework'] { opacity: 1; transition: opacity 60s linear; }
+      [aria-label='Choose framework'][data-state='closed'] { opacity: 0; }
+    `
+    document.body.append(style)
+    onTestFinished(() => style.remove())
+    const view = mount(() => (
+      <Combobox items={items} inputPlacement="popup">
+        <Parts />
+      </Combobox>
+    ))
+    const trigger = view.getByRole('combobox', { name: 'Framework' })
+    const press = async () => {
+      if (activation === 'click') return userEvent.click(trigger)
+      trigger.focus()
+      await userEvent.keyboard('{Enter}')
+    }
+    await press()
+    const input = await view.findByRole('combobox', { name: 'Search frameworks' })
+    await expect.poll(() => document.activeElement).toBe(input)
+    const content = input.closest<HTMLElement>("[aria-label='Choose framework']")!
+    if (activation === 'click') await press()
+    else await userEvent.keyboard('{Escape}')
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('false')
+    await expect.poll(() => content.getAnimations().length).toBeGreaterThan(0)
+    trigger.focus()
+
+    await press()
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true')
+    // The same input proves the reopen landed before the exit finished.
+    expect(input.isConnected).toBe(true)
+    await expect.poll(() => document.activeElement).toBe(input)
+    await userEvent.keyboard('sol')
+    expect(input).toHaveValue('sol')
+  })
+}
