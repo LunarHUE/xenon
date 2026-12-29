@@ -25,6 +25,9 @@ is introduced.
 - Escape closes the current layer and restores its opener. Tab closes the chain
   and allows browser navigation after focusing the root region. Native hosting
   uses the existing Menu layer policy, including dialog containment.
+- A right click outside closes the whole menu chain, whether it lands on another
+  region, which then opens its own menu, or on the page, where the browser's menu
+  appears. Regions that share a root count as inside.
 - Positioner, Content, Viewport, Portal, Arrow, items, groups, and submenu parts
   are available under ContextMenu. The `as` prop is the host customization API.
 
@@ -39,8 +42,8 @@ is introduced.
 | Shared Menu regression | Existing `packages/solid/src/menu/menu.test.tsx` and `handles.test.tsx`: item selection, controlled state, checkbox/radio state, typeahead, submenu behavior, identity and payload lifecycle. |
 
 Direct assertions cover `context-menu.roles.1-.4`, `keyboard.1-.4`,
-`pointer.1-.2`, `.4-.5`, `.7-.8`, `.10`, `.22-.23`, `.25-.26`,
-`focus.1`, `state.1`, and `positioning.1`. Some rows contain additional
+`pointer.1-.2`, `.4-.5`, `.7-.8`, `.10`, `.12`, `.22-.23`, `.25-.26`,
+`dismissal.3`, `focus.1`, `state.1`, and `positioning.1`. Some rows contain additional
 requirements beyond an individual assertion. This is not a claim that every
 vendor-specific variation in those rows has been adopted.
 

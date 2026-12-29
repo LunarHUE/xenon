@@ -94,7 +94,11 @@ export function MenuSub<Payload = unknown>(props: MenuProps<Payload>): JSX.Eleme
  * changes publish a revision. This provider itself neither restores focus nor
  * installs dismissal listeners; content consumes the shared policies.
  */
-function createMenu<Payload>(props: MenuProps<Payload>, parent?: MenuContextValue): JSX.Element {
+export function createMenu<Payload>(
+  props: MenuProps<Payload>,
+  parent?: MenuContextValue,
+  contextMenu = parent?.contextMenu ?? false
+): JSX.Element {
   const base = createUniqueId()
   const [internal, setInternal] = createSignal(untrack(() => props.defaultOpen ?? false))
   const [trigger, setTrigger] = createSignal<HTMLElement | undefined>(undefined, {
@@ -261,6 +265,7 @@ function createMenu<Payload>(props: MenuProps<Payload>, parent?: MenuContextValu
         if (wasOpen) setFocusRevision((value) => value + 1)
       }
     },
+    contextMenu,
     parent,
     resetChildren() {
       for (const reset of submenus) reset()
