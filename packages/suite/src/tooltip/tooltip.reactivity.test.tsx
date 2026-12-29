@@ -425,7 +425,7 @@ test('Replacing the tooltip content ID while open re-points the trigger descript
   expect(document.getElementById(tip.id)).toBe(tip)
 })
 
-test('Disabling a root gates visibility without rewriting authored state, and re-enabling restores it until the next leave', async () => {
+test('Disabling an open root closes it once, and re-enabling waits for a new hover', async () => {
   const [disabled, setDisabled] = createSignal(false)
   const changed = vi.fn()
   const m = mount(() => (
@@ -450,26 +450,23 @@ test('Disabling a root gates visibility without rewriting authored state, and re
   expect(trigger).toHaveAttribute('aria-describedby', tip.id)
   expect(changed.mock.calls).toEqual([[true]])
 
-  // The display gate hides the tooltip and drops the description without reporting a
-  // visibility change of its own.
   setDisabled(true)
   await settle()
   expect(m.queryByText('Gate tip')).toBeNull()
   expect(trigger).not.toHaveAttribute('aria-describedby')
-  expect(changed.mock.calls).toEqual([[true]])
+  expect(changed.mock.calls).toEqual([[true], [false]])
 
-  // Re-enabling restores the visibility the trigger already asked for.
+  // The pointer never left, but the hover that opened the tooltip ended with it.
   setDisabled(false)
-  await settle()
-  const restored = m.getByRole('tooltip', { hidden: true })
-  expect(restored).toHaveTextContent('Gate tip')
-  expect(trigger).toHaveAttribute('aria-describedby', restored.id)
-  expect(changed.mock.calls).toEqual([[true]])
-
-  // The restored tooltip is an ordinary open state that closes on the next exit.
-  leave(trigger)
   await settle()
   expect(m.queryByText('Gate tip')).toBeNull()
   expect(trigger).not.toHaveAttribute('aria-describedby')
   expect(changed.mock.calls).toEqual([[true], [false]])
+
+  leave(trigger)
+  enter(trigger)
+  await settle()
+  const reopened = m.getByRole('tooltip', { hidden: true })
+  expect(trigger).toHaveAttribute('aria-describedby', reopened.id)
+  expect(changed.mock.calls).toEqual([[true], [false], [true]])
 })

@@ -21,7 +21,8 @@ viewport internals. Its trigger and content semantics remain tooltip-specific.
   retain intent. Touch and its synthesized focus/mouse events do not open tips.
   Native disabled controls cannot trigger; aria-disabled controls can explain
   themselves. Root disabled suppresses visibility without disabling native actions.
-  Re-enabling restores the root's underlying controlled or uncontrolled state.
+  Disabling an open root closes it and reports `onOpenChange(false)` once.
+  Re-enabling does not reopen it, unless a controlled owner kept `open` true.
 - Pending open and close timers reconcile changed delays against elapsed time
   from the original intent. A fresh opening intent starts a fresh timer.
 - Hoverable content allows a measured convex travel corridor. Idle travel expires
