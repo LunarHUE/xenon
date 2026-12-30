@@ -100,6 +100,22 @@ function cssText(value: JSX.CSSProperties | string): string {
         .map(([key, item]) => `${key}:${item}`)
         .join(';')
 }
+/**
+ * Flex distributes the remaining space by weight when trailing panels leave.
+ * Project those weights onto 100% without overwriting the defaults on a remount.
+ */
+function mountedSizes(sizes: readonly number[] | undefined, count: number) {
+  if (!sizes || sizes.length <= count) return sizes
+  if (
+    !sizes.every((size) => Number.isFinite(size) && size >= 0) ||
+    Math.abs(sizes.reduce((sum, size) => sum + size, 0) - 100) >= 1e-7
+  )
+    return undefined
+  const mounted = sizes.slice(0, count)
+  const total = mounted.reduce((sum, size) => sum + size, 0)
+  return total > 0 ? mounted.map((size) => (size * 100) / total) : undefined
+}
+
 /** Own uncontrolled state, live panel metadata and pointer cancellation. */
 function ResizableRoot(props: ResizableProps): JSX.Element {
   const id = createUniqueId()
@@ -117,8 +133,11 @@ function ResizableRoot(props: ResizableProps): JSX.Element {
   let pending: number[] | undefined
   const configuration = () => {
     if (!isServer) version()
+    // Defaults seed the count while siblings register. Only an explicit count
+    // or controlled sizes reserve slots beyond the last registered index.
+    const initialCount = registry.size < 2 ? props.defaultSizes?.length : undefined
     const count = Math.max(
-      props.panelCount ?? props.sizes?.length ?? props.defaultSizes?.length ?? 2,
+      props.panelCount ?? props.sizes?.length ?? initialCount ?? 2,
       ...Array.from(registry.keys(), (index) => index + 1)
     )
     return Array.from(
@@ -126,16 +145,20 @@ function ResizableRoot(props: ResizableProps): JSX.Element {
       (_, index) => registry.get(index)?.() ?? { id: `${id}-panel-${index}` }
     )
   }
-  const compute = () =>
-    resizable({
-      panels: configuration(),
-      sizes: props.sizes ?? internal(),
+  const compute = () => {
+    const panels = configuration()
+    return resizable({
+      panels,
+      sizes:
+        props.sizes ??
+        (props.panelCount === undefined ? mountedSizes(internal(), panels.length) : internal()),
       orientation: props.orientation,
       direction: props.dir ?? direction(),
       disabled: booleanAttribute(props.disabled),
       step: props.step,
       largeStep: props.largeStep,
     })
+  }
   const memo = createMemo(compute)
   const result = () => (isServer ? compute() : memo())
   const change = (sizes: number[]) => {
