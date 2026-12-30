@@ -55,7 +55,11 @@ async function expectInitialDisclosureAndTabs(page: Page) {
     'aria-selected',
     'false'
   )
-  await expect(page.getByRole('tabpanel', { name: 'Automatic page', exact: true })).toBeVisible()
+  const automatic = page.getByRole('tabpanel', { name: 'Automatic page', exact: true })
+  await expect(automatic).toBeVisible()
+  await expect(automatic).toHaveAttribute('data-state', 'active')
+  await expect(automatic).toHaveAttribute('data-selected', '')
+  await expect(automatic).toHaveAttribute('tabindex', '0')
   await expect(page.getByText('Blocked content', { exact: true })).toHaveAttribute('hidden', '')
   await expect(page.getByText('Alternative content', { exact: true })).toHaveAttribute('hidden', '')
 }
@@ -195,6 +199,8 @@ test('server response exposes field, tab and checked semantics before JavaScript
       'true'
     )
     await expect(page.getByRole('radio', { name: 'One', exact: true })).toBeChecked()
+    await page.goto(`${url}?stream`)
+    await expectInitialDisclosureAndTabs(page)
   } finally {
     await context.close()
   }

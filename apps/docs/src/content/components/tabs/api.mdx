@@ -15,6 +15,11 @@ A value that matches no tab falls back to the first enabled tab.
 The selected tab on first render. Later changes are ignored. Use `value` to
 control it.
 
+When panels come before the list, the server can still show the first enabled
+tab's panel if the panels render as native elements. If you pass a component
+to `Tabs.Panel` through `as`, render the list first or set `defaultValue` or
+`value` so the selected panel is visible before hydration.
+
 </Prop>
 
 <Prop name="onValueChange" type="(value: string) => void">
