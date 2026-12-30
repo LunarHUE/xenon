@@ -17,7 +17,7 @@ import { MenuRoot } from '../menu/root'
 import type { MenuProps } from '../menu/root'
 import { MenuContent } from '../menu/content'
 import type { MenuContentProps } from '../menu/content'
-import { useMenu } from '../menu/context'
+import { MenuContext, useMenu } from '../menu/context'
 import type { MenuContextValue, MenuTriggerEntry } from '../menu/context'
 import { spread } from '../spread'
 
@@ -31,6 +31,10 @@ interface BarContext {
   register(entry: Entry): () => void
   activate(entry: Entry | undefined, edge?: 'first' | 'last' | 'content'): void
   change(value: string | undefined): void
+  /** Whether a menu is closing because another one was requested. */
+  switching(): boolean
+  /** Hosts of the other enabled triggers. */
+  siblings(entry: Entry): HTMLElement[]
   engine(): ReturnType<typeof menubar<Entry>>
   focus(entry: Entry): void
   move(entry: Entry, event: KeyboardEvent): void
@@ -88,12 +92,23 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
     setActive(entry)
     entry.trigger?.element?.focus({ preventScroll: true })
   }
+  let switching = false
   function activate(entry: Entry | undefined, edge: 'first' | 'last' | 'content' = 'first') {
     const previous = entries().find((item) => item.value === value())
     if (previous && previous !== entry) {
       previous.menu.resetChildren()
-      previous.menu.closeAll(false)
-      if (!entry) return
+      if (!entry) {
+        previous.menu.closeAll(false)
+        return
+      }
+      // The target is the only value to report. An owner that rejects it keeps
+      // the previous menu open.
+      switching = true
+      try {
+        previous.menu.change(false)
+      } finally {
+        switching = false
+      }
     }
     if (entry?.trigger) {
       setActive(entry)
@@ -123,6 +138,13 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
   const bar: BarContext = {
     value,
     change,
+    switching: () => switching,
+    siblings: (entry) =>
+      entries().flatMap((item) =>
+        item !== entry && item.trigger?.element && !item.trigger.disabled()
+          ? [item.trigger.element]
+          : []
+      ),
     activate,
     engine,
     focus,
@@ -184,8 +206,16 @@ export function MenubarMenu(props: MenubarMenuProps): JSX.Element {
       },
       menu,
     }
+    const context: MenuContextValue = {
+      ...menu,
+      siblingTriggers: () => bar.siblings(entry),
+      // The menu that replaces this one takes focus instead of the trigger.
+      restore: () => menu.restore() && (bar.value() === undefined || bar.value() === props.value),
+    }
     const children = createMemo(() => (
-      <EntryContext value={entry}>{props.children as JSX.Element}</EntryContext>
+      <MenuContext value={context}>
+        <EntryContext value={entry}>{props.children as JSX.Element}</EntryContext>
+      </MenuContext>
     ))
     return <>{children()}</>
   }
@@ -195,7 +225,7 @@ export function MenubarMenu(props: MenubarMenuProps): JSX.Element {
       dir={props.dir ?? bar.dir()}
       open={bar.value() === props.value}
       onOpenChange={(open) => {
-        bar.change(open ? props.value : undefined)
+        if (open || !bar.switching()) bar.change(open ? props.value : undefined)
         props.onOpenChange?.(open)
       }}
     >

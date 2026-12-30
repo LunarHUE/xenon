@@ -70,9 +70,8 @@ describe.each(families)('%s', (family) => {
   const closed = {
     ...expected,
     'aria-expanded': family === 'Tooltip' ? null : 'false',
-    // Dialog and Popover triggers share the root's state hook, and Dialog triggers
-    // always reference their content.
-    'data-state': dialog || family === 'Popover' ? 'open' : 'closed',
+    'data-state': 'closed',
+    // Dialog triggers always reference their content.
     'aria-controls': dialog ? 'content' : null,
     'aria-describedby': 'help',
   }
@@ -80,7 +79,7 @@ describe.each(families)('%s', (family) => {
   test.each(['defaultOpen', 'open', 'closed'] as const)(
     'SSR renders the state of a detached trigger (%s)',
     async (visibility) => {
-      const attributes = visibility === 'closed' ? { ...closed, 'data-state': 'closed' } : expected
+      const attributes = visibility === 'closed' ? closed : expected
       for (const placement of ['before', 'after'] as const) {
         const render = view({ family, placement, visibility })
         for (const html of [server.renderToString(render), await server.renderToStream(render)]) {
@@ -97,7 +96,7 @@ describe.each(families)('%s', (family) => {
     async (composition) => {
       for (const placement of ['inline', 'before', 'after', 'inside', 'nested'] as const) {
         for (const visibility of ['closed', 'defaultOpen'] as const) {
-          const own = visibility === 'closed' ? { ...closed, 'data-state': 'closed' } : expected
+          const own = visibility === 'closed' ? closed : expected
           const cases = [
             [{}, own],
             [{ controls: 'mine' }, { ...own, 'aria-controls': 'mine' }],
@@ -144,7 +143,6 @@ describe.each(families)('%s', (family) => {
           }
           const attributes = {
             ...closed,
-            'data-state': 'closed',
             'aria-controls': controls ?? closed['aria-controls'],
           }
           const root = document.body.appendChild(document.createElement('div'))

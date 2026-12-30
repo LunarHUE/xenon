@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web'
-import { createSignal, omit, untrack } from 'solid-js'
+import { Show, createEffect, createMemo, createSignal, omit, untrack } from 'solid-js'
 import { Dialog } from '../dialog/dialog'
 import type { DialogContentProps, DialogHandle, DialogViewportProps } from '../dialog/dialog'
 import { createShortcut } from '../shortcuts/shortcuts'
@@ -59,14 +59,25 @@ export function CommandDialog(props: CommandDialogProps): JSX.Element {
     ownedWrite: true,
   })
   const open = () => props.open ?? internal()
+  /** Counts openings, so one that interrupts an exit replaces the palette still mounted. */
+  const opening = createMemo<number>((count = 0) => (open() ? count + 1 : count))
+  // An interrupted exit keeps its native session, which never reapplies initialFocus.
+  createEffect(
+    () => ({ opening: opening(), input: input() }),
+    (next, previous) => {
+      if (previous?.input && next.opening !== previous.opening)
+        next.input?.focus({ preventScroll: true })
+    }
+  )
   const change = (next: boolean) => {
     if (next === untrack(open)) return
     if (props.open === undefined) setInternal(next)
     props.onOpenChange?.(next)
   }
+  const toggle = () => change(!untrack(open))
   const binding = untrack(() => props.openShortcut) ?? 'Mod+K'
   if (binding)
-    createShortcut(binding, () => change(!untrack(open)), {
+    createShortcut(binding, toggle, {
       description: 'Open command palette',
     })
   const bridge: Bridge = {
@@ -75,7 +86,7 @@ export function CommandDialog(props: CommandDialogProps): JSX.Element {
       if (untrack(input) === el) setInput(undefined)
     },
     openShortcut: binding || undefined,
-    close: () => change(false),
+    toggle,
     selected(event, pagesChanged) {
       if (event.defaultPrevented || pagesChanged || props.closeOnSelect === false) return
       change(false)
@@ -86,7 +97,9 @@ export function CommandDialog(props: CommandDialogProps): JSX.Element {
       <Dialog.Viewport {...props.viewportProps}>
         <Dialog.Content aria-label={props.label ?? 'Command palette'} {...props.contentProps}>
           <BridgeContext value={bridge}>
-            <CommandRoot {...rest} />
+            <Show when={opening()} keyed>
+              <CommandRoot {...rest} />
+            </Show>
           </BridgeContext>
         </Dialog.Content>
       </Dialog.Viewport>

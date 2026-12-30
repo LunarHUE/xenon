@@ -64,6 +64,38 @@ test('reports focus, layer, modal and dialog changes until stopped', async () =>
   expect(onChange).not.toHaveBeenCalled()
 })
 
+test('an exiting modal gives way to the newest open one and reports the change', () => {
+  const outer = node()
+  const inner = node(document.body, 'dialog')
+  // jsdom has no showModal, so stand in for the native modal state.
+  inner.setAttribute('open', '')
+  const matches = inner.matches.bind(inner)
+  vi.spyOn(inner, 'matches').mockImplementation((value) => value === ':modal' || matches(value))
+  const onChange = vi.fn()
+  const stop = watchShortcutContext(document, onChange)
+  const first = registerModal(outer, { lockScroll: false })
+  const second = registerModal(inner, { lockScroll: false })
+  expect(readShortcutContext(document).modal).toBe(inner)
+  onChange.mockClear()
+  second.setExiting(true)
+  expect(onChange).toHaveBeenCalledOnce()
+  expect(readShortcutContext(document).modal).toBe(outer)
+  second.setExiting(true)
+  expect(onChange).toHaveBeenCalledOnce()
+  first.setExiting(true)
+  expect(readShortcutContext(document).modal).toBeNull()
+  // Isolation lasts until disposal.
+  expect(outer.hasAttribute('inert')).toBe(true)
+  second.setExiting(false)
+  expect(readShortcutContext(document).modal).toBe(inner)
+  second.dispose()
+  first.dispose()
+  onChange.mockClear()
+  second.setExiting(true)
+  expect(onChange).not.toHaveBeenCalled()
+  stop()
+})
+
 test.each([
   ['MacIntel', 'apple'],
   ['iPhone', 'apple'],

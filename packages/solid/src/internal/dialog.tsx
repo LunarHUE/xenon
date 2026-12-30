@@ -83,7 +83,7 @@ interface Own extends Omit<DialogOptions, 'ids' | 'status'> {
   closeOnOutside?: boolean
   /** Focus target for each new native session; false skips scope placement, not native browser focus. Alerts otherwise prefer Cancel. */
   initialFocus?: HTMLElement | false
-  /** Preferred eligible focus target when the session ends; updates affect the current session. Otherwise restoration uses captured openers. */
+  /** Preferred eligible focus target when the session ends; updates affect the current session. Otherwise focus returns to the Trigger that opened the dialog, or to the element focused when it opened. */
   finalFocus?: HTMLElement
   /** Cancelable layer Escape callback; preventDefault vetoes dismissal. Not called for native cancel or when Escape dismissal is disabled. */
   onEscapeKeyDown?: (event: KeyboardEvent) => void
@@ -184,7 +184,9 @@ interface Context {
   result(): DialogResult
   /** Request different visibility, storing only uncontrolled state before notifying the author. */
   change(open: boolean): void
-  /** Current opener for default focus restoration. */
+  /** Trigger that requested this opening; undefined when the author opened the root directly. */
+  invoker(): HTMLElement | undefined
+  /** Selected or first registered trigger, focused on close when no opener is eligible. */
   trigger(): HTMLElement | undefined
   /** Register a detached or descendant trigger for this root lifetime. */
   registerTrigger(entry: TriggerEntry): () => void
@@ -290,6 +292,13 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
   const [selected, setSelected] = createSignal<TriggerEntry | undefined>(undefined, {
     ownedWrite: true,
   })
+  let invoker: TriggerEntry | undefined
+  const [request, setRequest] = createSignal({}, { ownedWrite: true })
+  /** Attribute this opening request to a trigger; a fresh token also reports repeated requests. */
+  const claim = (entry: TriggerEntry) => {
+    invoker = entry
+    setRequest({})
+  }
   const [payload, setPayload] = createSignal<unknown | undefined>(undefined, { ownedWrite: true })
   const activeEntry = () => {
     revision()
@@ -324,6 +333,14 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
     own.onOpenChange?.(next)
   }
   const life = createPresence({ open, forceMount: () => own.forceMount ?? false })
+  // Forget the invoker once its session ends, or when the author vetoes its request,
+  // so a later programmatic opening restores focus to its own opener.
+  createEffect(
+    () => ({ closed: !open() && life.status() === 'exited', request: request() }),
+    ({ closed }) => {
+      if (closed) invoker = undefined
+    }
+  )
   const compute = () => {
     return config.compute({
       ids: {
@@ -353,6 +370,10 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
     own,
     result,
     change,
+    invoker: () => {
+      request()
+      return invoker?.element
+    },
     trigger,
     registerTrigger(entry) {
       triggers.push(entry)
@@ -360,11 +381,13 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
       return () => {
         triggers = triggers.filter((candidate) => candidate !== entry)
         if (untrack(selected) === entry) setSelected(undefined)
+        if (invoker === entry) invoker = undefined
         if (!isServer) setRevision(++version)
       }
     },
     activate(entry) {
       select(entry, entry.payload())
+      claim(entry)
       change(true)
     },
     activeTrigger: (entry) => activeEntry() === entry,
@@ -403,6 +426,7 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
               : untrack(activeEntry)
           if (command.type === 'open' && command.triggerId !== undefined && !entry) return
           select(entry, command.type === 'payload' ? command.payload : entry?.payload())
+          if (command.type === 'open' && command.triggerId !== undefined && entry) claim(entry)
           change(true)
         },
       })
@@ -449,6 +473,7 @@ function buttonProps(part: AnyPart, props: Record<string, unknown>) {
 /**
  * Registers a Button with the nearest dialog-family root or its explicit handle.
  * Activation selects this trigger and its live payload, then requests opening.
+ * Only the active trigger receives expanded=true and data-state=open while open.
  * Detached triggers reconnect when their handle root mounts; earlier clicks are ignored.
  * Author handlers run before the core action and may cancel it. Button owns host
  * semantics, keyboard activation, and disabled/pending interaction gating.
@@ -469,12 +494,14 @@ export function DialogTrigger<T extends ValidComponent = 'button', Payload = unk
   const rest = omit(props as Record<string, unknown>, 'ref', 'id', 'children', 'handle', 'payload')
   const part = (): AnyPart => {
     const root = context()
+    const expanded = !!root?.activeTrigger(entry) && root.result().state.open
     return {
       attrs: {
         ...root?.result().parts.trigger.attrs,
         id: entry.id(),
         'aria-haspopup': 'dialog',
-        'aria-expanded': root?.activeTrigger(entry) && root.result().state.open ? 'true' : 'false',
+        'aria-expanded': expanded ? 'true' : 'false',
+        'data-state': expanded ? 'open' : 'closed',
       },
       on: { click: () => context()?.activate(entry) },
     }
@@ -572,9 +599,17 @@ export function DialogContent(props: DialogContentProps): JSX.Element {
       delete attrs[name]
     return { ...attrs, ...rest }
   }
+  /** Take back the pointer events that a non-modal Viewport gives up. */
+  const style = () => {
+    if (context.result().state.modal) return props.style
+    return typeof props.style === 'string'
+      ? `pointer-events:auto;${props.style}`
+      : { 'pointer-events': 'auto' as const, ...props.style }
+  }
   return (
     <div
       {...attributes()}
+      style={style()}
       ref={(el) => {
         surface = el
         context.setContent(el)
@@ -590,7 +625,9 @@ export function DialogContent(props: DialogContentProps): JSX.Element {
  * animation; this host retains native modality until that exit finishes. Descendant
  * portals inherit its inner Content so native modal inertness and focus containment
  * both permit their content.
- * Author styles override the neutral fullscreen layout and scrolling defaults.
+ * A non-modal host sets pointer-events to none, and its Content sets it back to auto,
+ * so presses beside Content reach the page underneath.
+ * Author styles override these pointer, fullscreen layout and scrolling defaults.
  */
 export function DialogViewport(props: DialogViewportProps): JSX.Element {
   return <DialogHost {...props} viewport />
@@ -662,7 +699,8 @@ function DialogHost(
       closeOnOutside: context.kind === 'alert' ? false : context.own.closeOnOutside,
       initialFocus:
         context.own.initialFocus ?? (context.kind === 'alert' ? context.cancel() : undefined),
-      finalFocus: context.own.finalFocus ?? context.trigger(),
+      finalFocus: context.own.finalFocus ?? context.invoker(),
+      fallbackFocus: context.trigger(),
       onOpenChange: context.change,
       onEscapeKeyDown: context.own.onEscapeKeyDown,
       onPointerOutside: context.own.onPointerOutside,
@@ -673,6 +711,9 @@ function DialogHost(
     const [ready, setReady] = createSignal(false, { ownedWrite: true })
     onSettled(() => {
       setReady(true)
+      // Ending the session moves focus, which runs app handlers that may write
+      // signals. Solid rejects those writes inside onCleanup, so end it here.
+      return () => controller?.dispose()
     })
     createEffect(
       () => ({ element: ready() ? element() : undefined, options: options() }),
@@ -689,7 +730,6 @@ function DialogHost(
         } else controller?.update(value.options)
       }
     )
-    onCleanup(() => controller?.dispose())
     onSettled(() => {
       if (!import.meta.env.DEV) return
       const el = element()
@@ -770,7 +810,7 @@ function DialogHost(
         style={
           viewport
             ? typeof props.style === 'string'
-              ? `position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;background:transparent;border:0;padding:0;overflow:auto;${props.style}${context.result().state.status === 'exited' ? ';display:none' : ''}`
+              ? `position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;background:transparent;border:0;padding:0;overflow:auto;${context.result().state.modal ? '' : 'pointer-events:none;'}${props.style}${context.result().state.status === 'exited' ? ';display:none' : ''}`
               : {
                   position: 'fixed',
                   inset: '0',
@@ -783,6 +823,7 @@ function DialogHost(
                   border: '0',
                   padding: '0',
                   overflow: 'auto',
+                  ...(context.result().state.modal ? {} : { 'pointer-events': 'none' as const }),
                   ...props.style,
                   ...(context.result().state.status === 'exited' ? { display: 'none' } : {}),
                 }

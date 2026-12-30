@@ -119,3 +119,124 @@ test('fallback disposal restores exact hosting attributes and cannot be reopened
   expect(s.wrapper.style.getPropertyPriority('display')).toBe('important')
   expect(s.wrapper.isConnected).toBe(true)
 })
+
+/** Adds a return target, and the layout boxes jsdom lacks so that it counts as focusable. */
+function setupTrigger() {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+    { width: 10, height: 10 },
+  ] as unknown as DOMRectList)
+  const trigger = document.createElement('button')
+  document.body.append(trigger)
+  return { trigger, ...setup({ trigger }) }
+}
+
+test.each(['focus', 'pointer press'] as const)(
+  'a refused outside-focus request restores focus after a %s returns inside',
+  (path) => {
+    const { trigger, ...s } = setupTrigger()
+    s.outside.focus()
+    vi.runAllTimers()
+    expect(s.onDismiss).toHaveBeenCalledExactlyOnceWith('focus-outside')
+    if (path === 'focus') s.inside.focus()
+    else {
+      // WebKit drops focus to the body when a button is pressed.
+      s.inside.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }))
+      s.outside.blur()
+    }
+    s.controller.update({ ...s.options, open: false, active: false })
+    expect(document.activeElement).toBe(trigger)
+  }
+)
+
+test('an accepted outside-focus request never restores focus while exiting', () => {
+  const s = setupTrigger()
+  s.outside.focus()
+  vi.runAllTimers()
+  s.controller.update({ ...s.options, open: false })
+  s.inside.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }))
+  s.outside.blur()
+  s.controller.update({ ...s.options, open: false, active: false })
+  expect(document.activeElement).toBe(document.body)
+})
+
+/** jsdom does not lay out elements, so nothing would count as focusable. */
+function layOutElements() {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+    { width: 10, height: 10 },
+  ] as unknown as DOMRectList)
+}
+
+test.each([
+  ['the first tab stop', false],
+  ['its initialFocus', true],
+])('reopening a nonmodal layer during its exit focuses %s', (_, explicit) => {
+  layOutElements()
+  const second = document.createElement('input')
+  const m = setup()
+  m.content.append(second)
+  const next = { ...m.options, initialFocus: explicit ? second : undefined }
+  m.controller.update({ ...next, open: false })
+  m.outside.focus()
+  m.controller.update(next)
+  expect(document.activeElement).toBe(explicit ? second : m.inside)
+
+  // Only the reopening places focus. Later updates leave it where the user put it.
+  m.outside.focus()
+  m.controller.update({ ...next })
+  expect(document.activeElement).toBe(m.outside)
+})
+
+test('a layer reopened during its exit waits for positioning to place focus', () => {
+  layOutElements()
+  const m = setup()
+  const next = { ...m.options, initialFocus: undefined }
+  m.controller.update({ ...next, open: false })
+  m.outside.focus()
+  m.controller.update({ ...next, positioned: false })
+  expect(document.activeElement).toBe(m.outside)
+  m.controller.update(next)
+  expect(document.activeElement).toBe(m.inside)
+})
+
+test('initialFocus=false leaves focus alone when a layer reopens during its exit', () => {
+  layOutElements()
+  const m = setup()
+  m.controller.update({ ...m.options, open: false })
+  m.outside.focus()
+  m.controller.update(m.options)
+  expect(document.activeElement).toBe(m.outside)
+})
+
+test('closing a nonmodal layer returns focus before its exit ends, and only once', () => {
+  const { trigger, ...s } = setupTrigger()
+  s.inside.focus()
+  s.controller.update({ ...s.options, open: false })
+  expect(document.activeElement).toBe(trigger)
+  expect(s.controller.isShown()).toBe(true)
+  trigger.blur()
+  s.controller.update({ ...s.options, open: false, active: false })
+  expect(document.activeElement).toBe(document.body)
+})
+
+test('closing a modal layer returns focus only when its exit ends', () => {
+  const { trigger, ...s } = setupTrigger()
+  const options = { ...s.options, modal: true }
+  s.controller.update(options)
+  s.inside.focus()
+  s.controller.update({ ...options, open: false })
+  expect(document.activeElement).toBe(s.inside)
+  s.controller.update({ ...options, open: false, active: false })
+  expect(document.activeElement).toBe(trigger)
+})
+
+test.each(['parent', 'child'] as const)(
+  'closing nested layers together, %s first, returns focus to the outer trigger',
+  (first) => {
+    const { trigger, ...parent } = setupTrigger()
+    const child = setup({ trigger: parent.inside, parent: parent.controller.layer })
+    child.inside.focus()
+    const order = first === 'parent' ? [parent, child] : [child, parent]
+    for (const layer of order) layer.controller.update({ ...layer.options, open: false })
+    expect(document.activeElement).toBe(trigger)
+  }
+)

@@ -170,6 +170,44 @@ describe('createPositioner', () => {
     })
   })
 
+  test('replacing the anchor resets state in the same flush, before the new measurement', () => {
+    const first = document.createElement('button')
+    const second = document.createElement('button')
+    const [anchor, setAnchor] = createSignal<HTMLElement>(first)
+    const runs: [HTMLElement, boolean][] = []
+    render(() => {
+      const api = createPositioner({ anchor, floating: () => document.body })
+      createEffect(
+        () => [anchor(), api.state().positioned] as (typeof runs)[number],
+        (value) => {
+          runs.push(value)
+        }
+      )
+      return <span />
+    })
+    controllers[0]!.publish()
+    flush()
+    expect(runs.at(-1)).toEqual([first, true])
+    runs.length = 0
+    setAnchor(second)
+    flush()
+    expect(runs[0]).toEqual([second, false])
+  })
+
+  test('accepts an anchor accessor that builds a virtual element on each read', () => {
+    let api!: Positioner
+    render(() => {
+      api = createPositioner({
+        anchor: () => ({ getBoundingClientRect: () => new DOMRect() }),
+        floating: () => document.body,
+      })
+      return <span />
+    })
+    controllers[0]!.publish()
+    flush()
+    expect(api.state().positioned).toBe(true)
+  })
+
   test('keeps equal snapshots and resets from rerunning effects that read the same inputs', () => {
     // The DOM controller returns a fresh copy from every getState call.
     engine.create.mockImplementation((_node: HTMLElement, options: PositioningOptions) => {

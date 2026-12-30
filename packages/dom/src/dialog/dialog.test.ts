@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
+import { createFloatingLayer } from '../floating-layer'
 import { createDialogController, type DialogController } from './dialog'
 
 const controllers: DialogController[] = []
@@ -29,6 +30,7 @@ afterEach(() => {
   controllers.splice(0).forEach((controller) => controller.dispose())
   document.body.replaceChildren()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 test('retains modal presentation and locks until physical exit completes', () => {
@@ -159,4 +161,159 @@ test('inner content defines outside gestures independently of the fullscreen nat
   onOpenChange.mockClear()
   await gesture(element)
   expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+})
+
+test.each([
+  ['the first tab stop', undefined],
+  ['its initialFocus', 'second'],
+])('reopening a nonmodal dialog during its exit focuses %s', (_, initial) => {
+  // jsdom does not lay out elements, so nothing would count as focusable.
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+    { width: 10, height: 10 },
+  ] as unknown as DOMRectList)
+  const trigger = document.createElement('button')
+  document.body.append(trigger)
+  const { element, controller, options, show } = setup({ modal: false })
+  const first = document.createElement('input')
+  const second = document.createElement('input')
+  second.id = 'second'
+  element.append(first, second)
+  const target = initial ? second : first
+  const next = { ...options, modal: false, initialFocus: initial ? second : undefined }
+  controller.update({ ...next, open: false })
+  trigger.focus()
+  controller.update(next)
+  expect(document.activeElement).toBe(target)
+  expect(show).toHaveBeenCalledTimes(1)
+
+  // Only the reopening places focus. Later updates leave it where the user put it.
+  trigger.focus()
+  controller.update({ ...next })
+  expect(document.activeElement).toBe(trigger)
+})
+
+test('initialFocus=false leaves focus alone when a nonmodal dialog reopens during its exit', () => {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+    { width: 10, height: 10 },
+  ] as unknown as DOMRectList)
+  const trigger = document.createElement('button')
+  document.body.append(trigger)
+  const { element, controller, options } = setup({ modal: false })
+  element.append(document.createElement('input'))
+  controller.update({ ...options, modal: false, open: false })
+  trigger.focus()
+  controller.update({ ...options, modal: false })
+  expect(document.activeElement).toBe(trigger)
+})
+
+/** Opens a floating layer from its own trigger and focuses the action inside it. */
+function floating(parent: Element = document.body) {
+  const trigger = document.createElement('button')
+  const wrapper = document.createElement('div')
+  const action = document.createElement('button')
+  wrapper.append(action)
+  parent.append(trigger, wrapper)
+  // jsdom has no layout, which tabbable needs to consider an element visible.
+  for (const button of [trigger, action])
+    button.getClientRects = () => [new DOMRect(0, 0, 1, 1)] as unknown as DOMRectList
+  const layer = createFloatingLayer(wrapper, {
+    content: wrapper,
+    trigger,
+    open: true,
+    active: true,
+    positioned: true,
+    initialFocus: action,
+    onDismiss: vi.fn(),
+  })
+  action.focus()
+  return {
+    trigger,
+    action,
+    close(remove = true) {
+      layer.dispose()
+      if (remove) wrapper.remove()
+    },
+  }
+}
+
+test.each([true, false])(
+  'returns focus to the trigger of a floating layer that closed around the opener (removed: %s)',
+  (remove) => {
+    const popup = floating()
+    const { controller, element } = setup()
+    element.tabIndex = -1
+    element.focus()
+    popup.close(remove)
+    controller.dispose()
+    expect(document.activeElement).toBe(popup.trigger)
+  }
+)
+
+test('returns focus to the opener while its floating layer is still open', () => {
+  const popup = floating()
+  const { controller, element } = setup()
+  element.tabIndex = -1
+  element.focus()
+  controller.dispose()
+  expect(document.activeElement).toBe(popup.action)
+  popup.close()
+})
+
+test('follows a closed ancestor dialog to the trigger of its closed floating layer', () => {
+  const popup = floating()
+  const first = setup()
+  first.element.tabIndex = -1
+  first.element.focus()
+  const second = setup()
+  second.element.tabIndex = -1
+  second.element.focus()
+  popup.close()
+  first.controller.dispose()
+  first.element.remove()
+  second.controller.dispose()
+  expect(document.activeElement).toBe(popup.trigger)
+})
+
+test('restores focus to the final target, then the opener, then the fallback', () => {
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  const [final, opener, fallback] = ['final', 'opener', 'fallback'].map((name) => {
+    const button = document.createElement('button')
+    button.textContent = name
+    document.body.append(button)
+    return button
+  }) as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement]
+  const { controller, options, element } = setup({ active: false, open: false })
+  const cycle = (finalFocus?: HTMLElement) => {
+    opener.focus()
+    const next = { ...options, finalFocus, fallbackFocus: fallback }
+    controller.update({ ...next, open: true, active: true })
+    element.tabIndex = -1
+    element.focus()
+    return () => controller.update({ ...next, open: false, active: false })
+  }
+  cycle(final)()
+  expect(document.activeElement).toBe(final)
+  cycle()()
+  expect(document.activeElement).toBe(opener)
+  const close = cycle()
+  opener.remove()
+  close()
+  expect(document.activeElement).toBe(fallback)
+})
+
+test.each([
+  ['the trigger of a closed floating layer', false],
+  ['the fallback when that trigger is gone too', true],
+])('returns focus to %s', (_, removed) => {
+  const popup = floating()
+  const fallback = document.createElement('button')
+  fallback.getClientRects = popup.trigger.getClientRects
+  document.body.append(fallback)
+  const { controller, element } = setup({ fallbackFocus: fallback })
+  element.tabIndex = -1
+  element.focus()
+  popup.close()
+  if (removed) popup.trigger.remove()
+  controller.dispose()
+  expect(document.activeElement).toBe(removed ? fallback : popup.trigger)
 })

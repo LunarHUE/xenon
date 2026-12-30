@@ -3,6 +3,7 @@ import { RoundOne } from './round-one'
 import { DetachedTriggerFixture, type DetachedTriggerFamily } from './detached-trigger'
 import { Dialogs } from './dialogs'
 import { DialogControlsFixture } from './dialog-controls'
+import { NonmodalViewportFixture } from './nonmodal-viewport'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
@@ -145,6 +146,14 @@ export async function renderDialogControls(family: string, viewport = false, str
   const html = stream
     ? await renderToStream(() => <DialogControlsFixture family={family} viewport={viewport} />)
     : renderToString(() => <DialogControlsFixture family={family} viewport={viewport} />)
+  return generateHydrationScript() + html
+}
+
+/** Render an open non-modal dialog or drawer Viewport, through the string or stream renderer. */
+export async function renderNonmodalViewport(family: string, stream = false) {
+  const html = stream
+    ? await renderToStream(() => <NonmodalViewportFixture family={family} />)
+    : renderToString(() => <NonmodalViewportFixture family={family} />)
   return generateHydrationScript() + html
 }
 

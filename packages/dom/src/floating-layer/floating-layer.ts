@@ -28,7 +28,7 @@ export interface FloatingLayerOptions {
   open: boolean
   /**
    * Whether the wrapper remains physically shown and registered, normally through
-   * its exit animation. False releases the session and may restore focus.
+   * its exit animation. False releases the session, restoring focus if closing did not.
    */
   active: boolean
   /**
@@ -53,7 +53,8 @@ export interface FloatingLayerOptions {
   modal?: boolean
   /**
    * Initial target within content, or false to skip initial placement, following
-   * {@link registerFocusScope}. Read only when a new focus scope is registered.
+   * {@link registerFocusScope}. Applied when the session is first positioned, and
+   * again when a nonmodal session reopens before its exit finishes.
    */
   initialFocus?: HTMLElement | false
   /** Preferred same-document focus return target; unusable targets fall back to trigger, opener, then ancestors. */
@@ -62,14 +63,24 @@ export interface FloatingLayerOptions {
   closeOnEscape?: boolean
   /** Allow eligible outside-pointer dismissal while open. Defaults to true. */
   closeOnOutside?: boolean
+  /** Also dismiss when a contextmenu event lands outside while open. Defaults to false. */
+  closeOnContextMenuOutside?: boolean
+  /**
+   * Let outside presses reach the layers beneath, through exit too, instead of
+   * dismissing or shielding. For hints such as tooltips. Overrides closeOnOutside.
+   * Defaults to false.
+   */
+  passOutsidePointer?: boolean
   /** Allow deferred outside-focus dismissal for positioned, nonmodal, open top layers. Defaults to true. */
   closeOnFocusOutside?: boolean
   /** Bridge nonmodal trigger/first-content Tab edges across portal DOM order. Defaults to false. */
   logicalTabOrder?: boolean
   /**
-   * Permit restoration on session release when this is topmost and focus is inside
-   * the wrapper, on the body, or missing. Defaults to true; outside-focus dismissal
-   * also suppresses restoration. Deliberate focus elsewhere is preserved.
+   * Permit restoration when focus is inside the wrapper, or when this is topmost and
+   * focus is on the body or missing. Nonmodal layers restore as soon as they close,
+   * modal layers on session release. Defaults to true; outside-focus dismissal
+   * also suppresses restoration, until focus or a press returns inside while open.
+   * Deliberate focus elsewhere is preserved.
    */
   restoreFocus?: boolean
   /** Synchronous Escape hook forwarded to the layer; preventDefault vetoes its dismissal request. */
@@ -98,7 +109,8 @@ export interface FloatingLayer {
    * Replace options synchronously; omitted optional settings revert to defaults.
    * Changed content, modal value, or explicit parent releases and recreates an
    * active session, including focus/modal registrations. Other changes retain
-   * the session; initialFocus is not reapplied to an existing focus scope.
+   * the session. Reopening a nonmodal session during its exit places initial focus
+   * again; other updates do not reapply it.
    * No-op after disposal. Updates invalidate pending focus/native-close checks.
    */
   update(options: FloatingLayerOptions): void
@@ -124,8 +136,8 @@ interface Session {
   parent?: Session
   /** Dismissal registration whose ordering determines whether this session is topmost. */
   layer: LayerHandle
-  /** Marks an ended ancestor so descendants avoid returning focus inside its wrapper. */
-  disposed: boolean
+  /** Logical openness, so descendants avoid returning focus inside a closed ancestor. */
+  open: boolean
 }
 /** Active floating sessions in creation order per document; empty stacks are removed. */
 const sessions = new WeakMap<Document, Session[]>()
@@ -147,6 +159,29 @@ function contains(root: Element, target: Element | null): boolean {
       null
   }
   return false
+}
+/**
+ * Remember the floating session around an opener, so focus can still return near
+ * it after that session ends and removes the opener.
+ *
+ * @param opener - Element focused before another overlay opens, while its session is active.
+ * @returns A resolver to call when that overlay closes. It gives the opener while
+ * usable and outside closed sessions, otherwise the nearest session's return target.
+ */
+export function captureFloatingOpener(
+  opener: Element | null
+): (usable: (element: Element | null | undefined) => boolean) => Element | null | undefined {
+  const origin =
+    opener &&
+    sessions.get(opener.ownerDocument)?.findLast((entry) => contains(entry.wrapper, opener))
+  return (usable) => {
+    let target: Element | null | undefined = opener
+    for (let session = origin; session; session = session.parent) {
+      if (!usable(target) || (!session.open && contains(session.wrapper, target ?? null)))
+        target = usable(session.returnFocus) ? session.returnFocus : session.opener
+    }
+    return target
+  }
 }
 
 /**
@@ -200,14 +235,25 @@ export function createFloatingLayer(
     restore = reason !== 'focus-outside'
     options.onDismiss(reason)
   }
+  /** Drop a refused outside-focus request's suppression once the user is back inside. */
+  const resume = (event: Event) => {
+    if (options.open && session?.layer.contains(event)) restore = true
+  }
   /** Preserve stack ownership during exit while disabling new dismissal gestures; queued pointer callbacks retain their snapshot. */
   const layerOptions = () => ({
     escape:
       options.open && options.closeOnEscape !== false ? ('dismiss' as const) : ('ignore' as const),
-    outsidePointer:
-      options.open && options.closeOnOutside !== false ? ('dismiss' as const) : ('ignore' as const),
+    outsidePointer: options.passOutsidePointer
+      ? ('pass' as const)
+      : options.open && options.closeOnOutside !== false
+        ? ('dismiss' as const)
+        : ('ignore' as const),
     onEscapeKeyDown: options.onEscapeKeyDown,
     onPointerOutside: options.onPointerOutside,
+    onContextMenuOutside:
+      options.open && options.closeOnContextMenuOutside
+        ? () => request('pointer-outside')
+        : undefined,
     onDismiss(event: KeyboardEvent | PointerEvent) {
       request(event.type === 'keydown' ? 'escape' : 'pointer-outside')
     },
@@ -236,6 +282,28 @@ export function createFloatingLayer(
       nativeChange = false
     }
   }
+  /** Focus the return target if policy allows, skipping targets inside closed ancestors. */
+  const returnFocus = (ending: Session) => {
+    if (!restore || options.restoreFocus === false) return
+    const usable = (node: Element | null | undefined): node is HTMLElement =>
+      !!node &&
+      node.ownerDocument === document &&
+      node.isConnected &&
+      isFocusable(node, { getShadowRoot: true })
+    let target: Element | null | undefined = options.finalFocus ?? options.trigger ?? ending.opener
+    if (!usable(target)) target = usable(options.trigger) ? options.trigger : ending.opener
+    let ancestor = ending.parent
+    while (ancestor) {
+      if (!usable(target) || (!ancestor.open && contains(ancestor.wrapper, target)))
+        target = usable(ancestor.returnFocus) ? ancestor.returnFocus : ancestor.opener
+      ancestor = ancestor.parent
+    }
+    if (!usable(target)) return
+    target.focus({ preventScroll: true })
+    // Once returned, focus belongs to the user. The end of the exit must not move it again.
+    // A focus handler may have reopened the layer, which keeps its own restoration.
+    if (!options.open && activeElement(document) === target) restore = false
+  }
   /**
    * Release ownership before hiding, preserving deliberate outside focus. If this
    * topmost wrapper owned focus, walk retained ancestor return targets to avoid
@@ -252,7 +320,7 @@ export function createFloatingLayer(
     const ending = session
     const active = activeElement(document)
     const ownsFocus = top() && (contains(wrapper, active) || !active || active === document.body)
-    ending.disposed = true
+    ending.open = false
     scope?.dispose()
     scope = undefined
     modal?.dispose()
@@ -271,21 +339,7 @@ export function createFloatingLayer(
         (active as HTMLElement).focus({ preventScroll: true })
       return
     }
-    if (!restore || options.restoreFocus === false) return
-    const usable = (node: Element | null | undefined): node is HTMLElement =>
-      !!node &&
-      node.ownerDocument === document &&
-      node.isConnected &&
-      isFocusable(node, { getShadowRoot: true })
-    let target: Element | null | undefined = options.finalFocus ?? options.trigger ?? ending.opener
-    if (!usable(target)) target = usable(options.trigger) ? options.trigger : ending.opener
-    let ancestor = ending.parent
-    while (ancestor) {
-      if (!usable(target) || (ancestor.disposed && contains(ancestor.wrapper, target)))
-        target = usable(ancestor.returnFocus) ? ancestor.returnFocus : ancestor.opener
-      ancestor = ancestor.parent
-    }
-    if (usable(target)) target.focus({ preventScroll: true })
+    returnFocus(ending)
   }
   /** Capture opener and logical ancestry, register/show the wrapper, then apply modal isolation. */
   const activate = () => {
@@ -304,7 +358,7 @@ export function createFloatingLayer(
       returnFocus: options.finalFocus ?? options.trigger ?? opener,
       parent,
       layer,
-      disposed: false,
+      open: options.open,
     }
     stack.push(session)
     sessions.set(document, stack)
@@ -314,6 +368,7 @@ export function createFloatingLayer(
   }
   /** Defer outside-focus dismissal until focus settles, ignoring pointer-driven focus changes. */
   const focusin = (event: FocusEvent) => {
+    resume(event)
     if (
       pointerDown ||
       options.modal ||
@@ -384,7 +439,9 @@ export function createFloatingLayer(
     target.focus({ preventScroll: true })
   }
   /** Suppress focus-outside requests for the duration of any document pointer gesture. */
-  const pointerdown = () => {
+  const pointerdown = (event: PointerEvent) => {
+    // WebKit does not focus a pressed button, so focusin alone would miss it.
+    resume(event)
     pointerDown = true
     clearTimeout(releasePointerTimer)
     clearTimeout(focusTimer)
@@ -443,6 +500,7 @@ export function createFloatingLayer(
         session.layer.update(layerOptions())
         show()
       }
+      modal?.setExiting(!options.open)
       const nextBranches = new Set(
         [options.trigger, ...(options.branches ?? [])].filter(
           (element): element is HTMLElement => !!element && element.ownerDocument === document
@@ -457,15 +515,33 @@ export function createFloatingLayer(
       for (const element of nextBranches) {
         if (!branches.has(element)) branches.set(element, session!.layer.registerBranch(element))
       }
+      session!.open = options.open
       session!.returnFocus = options.finalFocus ?? options.trigger ?? session!.opener
+      // A trap keeps focus inside through exit, but a nonmodal session can lose it to the trigger.
+      // Replacing the scope on reopen places initial focus again.
+      if (options.open && !previous.open && !options.modal) {
+        scope?.dispose()
+        scope = undefined
+      }
       if (options.positioned && !scope) {
         scope = registerFocusScope(options.content, {
           contain: options.modal ?? false,
           initialFocus: options.initialFocus,
           restoreFocus: false,
         })
-      } else scope?.update({ contain: options.modal ?? false, restoreFocus: false })
+      } else
+        scope?.update({
+          contain: options.modal ?? false,
+          restoreFocus: false,
+          exiting: !options.open,
+        })
       if (options.open && !previous.open) restore = true
+      // Exiting content cannot hold focus. A modal keeps the page inert until its exit ends.
+      if (!options.open && previous.open && !options.modal) {
+        const active = activeElement(document)
+        const lost = !active || active === document.body
+        if (contains(wrapper, active) || (lost && top())) returnFocus(session!)
+      }
     },
     dispose() {
       if (disposed) return
