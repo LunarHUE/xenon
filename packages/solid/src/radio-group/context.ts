@@ -38,12 +38,12 @@ export interface RadioItemRequest {
 
 /** Reactive group services consumed by descendant radio items. */
 export interface RadioGroupContextValue {
-  /** Adds an item and sorts available elements by DOM order. Updates keep its position. */
+  /** Adds an item in DOM order. Updates keep its record and disposal removes only that record. */
   register: (
     elements: RadioItemElements,
     snapshot: RadioItemSnapshot
   ) => Registration<RadioItemSnapshot>
-  /** Builds current attributes and handlers for the requested item and host. */
+  /** Current attributes and handlers for an item. Custom-host keys use the DOM order at the event. */
   part: (value: RadioValue, request: RadioItemRequest) => AnyPart
   /**
    * Current tab stop for an item. During SSR native radios get none, because the browser

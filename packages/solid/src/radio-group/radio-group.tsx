@@ -14,6 +14,8 @@ import type { RadioGroupContextValue, RadioGroupEntry } from './context'
 import { RadioGroupItem } from './item'
 import { spread } from '../spread'
 import { subscribeFormReset } from '../internal/form-reset'
+import { createOrderObserver } from '../internal/order-observer'
+import { createOrderedRegistry } from '../internal/ordered-registry'
 
 type RadioGroupOptions = NativeBooleanAttributes<CoreRadioGroupOptions>
 
@@ -48,23 +50,16 @@ export type RadioGroupProps<T extends ValidComponent = 'div'> = Omit<
     as?: T
   }
 
-/** Compare mounted hosts for registration order; missing hosts compare equally. */
-function byDomOrder(a: RadioGroupEntry, b: RadioGroupEntry): number {
-  if (!a.elements.el || !b.elements.el) return 0
-  const relation = a.elements.el.compareDocumentPosition(b.elements.el)
-  if (relation & Node.DOCUMENT_POSITION_FOLLOWING) return -1
-  if (relation & Node.DOCUMENT_POSITION_PRECEDING) return 1
-  return 0
-}
-
 /**
  * Provides selection and item registration around a radiogroup host.
  *
  * @remarks
  * Items register while rendering on the server and in an effect on the client.
- * Client registration is sorted by DOM order when added; later DOM moves are not
- * observed. Custom-host navigation schedules focus on settlement; selection
- * callbacks run synchronously. Native input keys remain browser-owned.
+ * They stay in DOM order. The root's descendants are observed, because without an
+ * enabled selection the first enabled item is the tab stop, and a custom host's keydown
+ * reads the order again before it navigates. A root component that drops its ref is not
+ * observed. Custom-host navigation schedules focus on settlement; selection callbacks
+ * run synchronously. Native input keys remain browser-owned.
  *
  * A document reset listener uses the first registered input's owning form. If
  * its reset is not canceled after dispatch, uncontrolled state returns to
@@ -96,10 +91,9 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
     'children'
   )
 
-  // Keyed children unregister while Solid disposes an owned computation.
-  const [entrySignal, setEntries] = createSignal<RadioGroupEntry[]>([], { ownedWrite: true })
-  let registered: RadioGroupEntry[] = []
-  const entries = () => (isServer ? registered : entrySignal())
+  const registry = createOrderedRegistry<RadioGroupEntry>((entry) => entry.elements.el)
+  const [root, setRoot] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true })
+  createOrderObserver(root, registry.refresh)
   const [ambient, setAmbient] = createSignal<CompositeDirection>('ltr')
   const [internal, setInternal] = createSignal<RadioValue | undefined>(
     untrack(() => own.defaultValue)
@@ -108,7 +102,6 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
   const generated = createUniqueId()
   const controlled = () => own.value !== undefined
   const current = () => own.value ?? internal()
-  const entryFor = (value: RadioValue) => entries().find((entry) => entry.value === value)
 
   /** Store an uncontrolled request before notifying the author. */
   const change = (next: RadioValue) => {
@@ -116,9 +109,12 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
     own.onValueChange?.(next)
   }
 
-  const compute = () =>
-    radioGroup({
-      items: entries().map((entry) => entry.value),
+  const build = (entries: readonly RadioGroupEntry[]) => {
+    // Core checks every candidate while resolving the tab stop. Keep the first match.
+    const byValue = new Map<RadioValue, RadioGroupEntry>()
+    for (const entry of entries) if (!byValue.has(entry.value)) byValue.set(entry.value, entry)
+    return radioGroup({
+      items: entries.map((entry) => entry.value),
       value: current(),
       name: own.name ?? generated,
       form: own.form,
@@ -130,12 +126,20 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
       required: booleanAttribute(own.required),
       invalid: own.invalid,
       describedBy: own['aria-describedby'],
-      itemDisabled: (value) => entryFor(value)?.disabled ?? false,
+      itemDisabled: (value) => byValue.get(value)?.disabled ?? false,
       onValueChange: change,
       onActiveChange: (value) => {
-        onSettled(() => entryFor(value)?.elements.el?.focus())
+        // Look the item up again, because the change handler may have replaced it.
+        onSettled(() =>
+          registry
+            .current()
+            .find((entry) => entry.value === value)
+            ?.elements.el?.focus()
+        )
       },
     })
+  }
+  const compute = () => build(registry.entries())
   const memo = createMemo(compute)
   // Server memos do not update as items register.
   const result = isServer ? compute : memo
@@ -145,7 +149,7 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
   /** Match native checked properties to the selection after controlled or canceled changes. */
   const repair = () => {
     const value = result().state.value
-    for (const { elements, value: item } of entries())
+    for (const { elements, value: item } of registry.current())
       if (elements.input) elements.input.checked = item === value
   }
   /**
@@ -156,24 +160,32 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
     onSettled(() => onSettled(repair))
   }
 
-  const publish = (next: RadioGroupEntry[]) => {
-    registered = next
-    if (!isServer) setEntries(next)
-  }
   const register: RadioGroupContextValue['register'] = (elements, snapshot) => {
-    publish([...registered, { ...snapshot, elements }].sort(byDomOrder))
+    const registration = registry.register({ ...snapshot, elements })
     return {
-      update: (next) =>
-        publish(
-          registered.map((entry) => (entry.elements === elements ? { ...next, elements } : entry))
-        ),
-      dispose: () => publish(registered.filter((entry) => entry.elements !== elements)),
+      update: (next) => registration.update({ ...next, elements }),
+      dispose: registration.dispose,
+    }
+  }
+  /** Custom hosts navigate the order at the time of the key. Native hosts have no keydown. */
+  const part: RadioGroupContextValue['part'] = (value, request) => {
+    const { attrs, on } = result().parts.item(value, request) as AnyPart
+    if (!on.keydown) return { attrs, on }
+    return {
+      attrs,
+      on: {
+        ...on,
+        keydown(event: KeyboardEvent) {
+          const latest = build(registry.refresh()).parts.item(value, request) as AnyPart
+          latest.on.keydown?.(event as never)
+        },
+      },
     }
   }
 
   const context: RadioGroupContextValue = {
     register,
-    part: (value, request) => result().parts.item(value, request) as AnyPart,
+    part,
     tabindex: (value, host, element) => {
       const read = () => result().parts.item(value, { host }).attrs.tabindex
       if (!associations) return read()
@@ -201,12 +213,14 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
   let el: HTMLElement | undefined
   const ref = (node: HTMLElement) => {
     el = node
+    setRoot(node)
     setRef(() => own.ref, node)
   }
 
   /** Use the first registered native radio or mirror, including a null form owner. */
   const owningForm = (): HTMLFormElement | null => {
-    for (const entry of entries()) if (entry.elements.input) return entry.elements.input.form
+    for (const entry of registry.current())
+      if (entry.elements.input) return entry.elements.input.form
     return null
   }
 

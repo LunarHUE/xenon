@@ -34,14 +34,14 @@ export interface AccordionEntry {
 
 /** Root registration and part-generation contracts. */
 export interface AccordionContextValue {
-  /** Adds an entry in trigger DOM order. Updates keep its position and disposal removes only this entry. */
+  /** Adds an entry in trigger DOM order. Updates keep its record and disposal removes only that record. */
   register(
     entry: AccordionEntry,
     snapshot: AccordionItemSnapshot
   ): Registration<AccordionItemSnapshot>
   /** Current item wrapper attributes, including provisional entries before registration. */
   item(entry: AccordionEntry): AnyPart
-  /** Current native trigger bundle with disclosure and navigation handlers. */
+  /** Current native trigger bundle. Its keydown navigates the DOM order at the event. */
   trigger(entry: AccordionEntry): AnyPart
   /** Current core panel bundle before item-specific presence overrides. */
   panel(entry: AccordionEntry): AnyPart
