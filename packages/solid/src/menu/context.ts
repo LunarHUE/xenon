@@ -75,11 +75,13 @@ export interface MenuContextValue {
   engine(): ReturnType<typeof menu<MenuEntry>>
   /** Owned presence lifecycle used for mounted content and exit observation. */
   life: Presence
-  /** Adds an entry sorted by known DOM hosts and returns idempotent removal. Caller owns cleanup; DOM moves alone do not re-sort. */
+  /** Adds an entry in the DOM order of its host and returns idempotent removal. Caller owns cleanup. */
   register(entry: MenuEntry): () => void
+  /** Re-reads the DOM order of the items, which keyed moves change without notice. Publishes only if it changed, so never call it from a tracked scope. */
+  refresh(): void
   /** Sets active identity and synchronously focuses its host with preventScroll; undefined only clears active identity. */
   focus(entry?: MenuEntry): void
-  /** Host at the requested first/last edge, including disabled entries; falls back to content if unavailable. */
+  /** Host at the requested first/last edge, including disabled entries; falls back to content if unavailable. Tracks the items but does not look for moved hosts; call {@link refresh} first. */
   initial(): HTMLElement | undefined
   /** Latest trigger host, used for direction inference and restoration. */
   trigger(): HTMLElement | undefined

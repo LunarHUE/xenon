@@ -101,6 +101,18 @@ describe('Menubar triggers', () => {
     }
   )
 
+  test('a key inside an open menu switches in the new order before the observer runs', async () => {
+    const { update } = mount({ portal: true, loop: false })
+    await open('Sable')
+    const settled = update(['Thyme', 'Sable', 'Sage'])
+    flush()
+    expect(texts(bar)).toEqual(['Thyme', 'Sable', 'Sage'])
+    press('ArrowLeft')
+    expect(expanded()).toEqual(['Thyme'])
+    await settled
+    await expectFocus('Thyme action')
+  })
+
   test('prepending keeps focus and the tab stop on the current trigger', async () => {
     // Without wrapping, the first and last positions stay distinguishable.
     const { update } = mount({ loop: false })

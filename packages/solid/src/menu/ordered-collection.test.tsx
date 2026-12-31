@@ -209,6 +209,39 @@ describe.each(Object.entries(families))('%s items', (_name, { View, open }) => {
     })
   })
 
+  test.each(
+    [
+      ['Sable', 'Sage', 'Thyme'],
+      ['Mint', 'Sage', 'Sable', 'Thyme'],
+    ].map((order) => ({ order }))
+  )('the first arrow starts at the opening item after a move to $order', async ({ order }) => {
+    const reorder = mount()
+    await open('first')
+    await expectFocus('Sage')
+    const origin = document.activeElement
+    await reorder(order)
+    expect(document.activeElement).toBe(origin)
+    press('ArrowDown')
+    expect(focused()).toBe(order[order.indexOf('Sage') + 1])
+  })
+
+  test('an arrow follows moved siblings before the observer microtask', async () => {
+    const reorder = mount()
+    await open('first')
+    await expectFocus('Sage')
+    press('ArrowDown')
+    const origin = document.activeElement as HTMLElement
+    const settled = reorder(reversed)
+    flush()
+    expect(texts('[data-item]')).toEqual(reversed)
+    // Native moves may blur the host. Send the key to the same mounted item.
+    origin.focus()
+    expect(focused()).toBe('Sable')
+    press('ArrowDown')
+    expect(focused()).toBe('Sage')
+    await settled
+  })
+
   test('moving siblings around the focused item keeps focus and continues from its new place', async () => {
     const reorder = mount()
     await open('first')
