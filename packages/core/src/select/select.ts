@@ -1,4 +1,5 @@
 import { indexBy } from '../internal/index-by'
+import { typeahead } from '../internal/typeahead'
 import type { PartProps } from '../part'
 
 /** Data retained while the popup is unmounted, for display, typeahead, and forms. */
@@ -147,18 +148,19 @@ export function select(options: SelectOptions): SelectResult {
       return
     }
     if (event.altKey || event.key.length !== 1) return
-    const search = (options.search ?? '') + event.key.toLocaleLowerCase()
-    options.onSearchChange?.(search)
-    const repeated = [...search].every((letter) => letter === search[0])
-    const query = repeated ? search[0]! : search
-    const index = enabled.findIndex((item) => item.value === (open ? activeValue : options.value))
-    for (let offset = repeated ? 1 : 0; offset <= enabled.length; offset++) {
-      const item = enabled[(index + offset + enabled.length) % enabled.length]
-      if (item?.label.trim().toLocaleLowerCase().startsWith(query)) {
-        if (open) options.onActiveChange?.(item.value)
-        else commit(item.value)
-        break
-      }
+    const from = open ? activeValue : options.value
+    const result = typeahead({
+      items: enabled,
+      current: from === undefined ? undefined : enabledByValue.get(from),
+      search: options.search,
+      key: event.key,
+      textValue: (item) => item.label,
+    })
+    options.onSearchChange?.(result.search)
+    const match = result.match
+    if (match) {
+      if (open) options.onActiveChange?.(match.value)
+      else commit(match.value)
     }
     event.preventDefault()
   }
