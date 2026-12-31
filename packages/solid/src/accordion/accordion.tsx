@@ -3,12 +3,12 @@ import { booleanAttribute, setRef } from '../internal/host'
 import type { AccordionOptions } from '@xenon-ui/core'
 import type { CompositeDirection } from '@xenon-ui/core'
 import { accordion } from '@xenon-ui/core'
-import { dynamic } from '@solidjs/web'
+import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import { createMemo, createSignal, omit, onSettled, untrack } from 'solid-js'
 
 import { AccordionContext } from './context'
-import type { AccordionContextValue, AccordionEntry } from './context'
+import type { AccordionContextValue, AccordionEntry, AccordionItemSnapshot } from './context'
 import { AccordionItem, AccordionPanel, AccordionTrigger } from './items'
 import { spread } from '../spread'
 
@@ -42,8 +42,14 @@ export type AccordionProps<T extends ValidComponent = 'div'> = Omit<
     as?: T
   }
 
+/** A registered item and the last values it published. */
+interface AccordionRecord {
+  entry: AccordionEntry
+  snapshot: AccordionItemSnapshot
+}
+
 /** Sorts by known trigger hosts; pairs with missing hosts retain registration order. */
-function byDomOrder(a: AccordionEntry, b: AccordionEntry): number {
+function byDomOrder({ entry: a }: AccordionRecord, { entry: b }: AccordionRecord): number {
   if (!a.el || !b.el) return 0
   const relation = a.el.compareDocumentPosition(b.el)
   if (relation & Node.DOCUMENT_POSITION_FOLLOWING) return -1
@@ -79,7 +85,7 @@ function AccordionRoot<T extends ValidComponent = 'div'>(props: AccordionProps<T
   )
 
   // Keyed item disposal unregisters while its parent computation is running.
-  const [entries, setEntries] = createSignal<AccordionEntry[]>([], { ownedWrite: true })
+  const [records, setRecords] = createSignal<readonly AccordionRecord[]>([], { ownedWrite: true })
   const [internal, setInternal] = createSignal<AccordionValue>(untrack(() => own.defaultValue))
   const [active, setActive] = createSignal<string>()
   const [ambient, setAmbient] = createSignal<CompositeDirection>('ltr')
@@ -95,19 +101,23 @@ function AccordionRoot<T extends ValidComponent = 'div'>(props: AccordionProps<T
     own.onValueChange?.(next)
   }
 
-  /** Builds core state from supplied registrations and their current per-item readers. */
-  const build = (list: readonly AccordionEntry[]) => {
-    const byValue = new Map(list.map((entry) => [entry.value, entry]))
+  /**
+   * Builds core state from published snapshots. Core reads itemDisabled while building,
+   * so it must not reach an item's props. It reads ids and status only when an item asks
+   * for its own parts, so those stay live accessors.
+   */
+  const build = (list: readonly AccordionRecord[]) => {
+    const byValue = new Map(list.map((record) => [record.entry.value, record]))
     return accordion<string>({
-      items: list.map((entry) => entry.value),
+      items: list.map((record) => record.entry.value),
       value: value(),
       mode: own.mode ?? 'single',
       collapsible: own.collapsible,
       active: active(),
       disabled: disabled(),
-      itemDisabled: (item) => byValue.get(item)?.disabled() ?? false,
-      ids: (item) => byValue.get(item)?.ids(),
-      status: (item) => byValue.get(item)?.status(),
+      itemDisabled: (item) => byValue.get(item)?.snapshot.disabled ?? false,
+      ids: (item) => byValue.get(item)?.entry.ids(),
+      status: (item) => byValue.get(item)?.entry.status(),
       forceMount: forceMount(),
       region: own.region,
       orientation: own.orientation ?? 'vertical',
@@ -116,23 +126,32 @@ function AccordionRoot<T extends ValidComponent = 'div'>(props: AccordionProps<T
       onValueChange: change,
       onActiveChange: (item) => {
         setActive(item)
-        onSettled(() => byValue.get(item)?.el?.focus())
+        onSettled(() => byValue.get(item)?.entry.el?.focus())
       },
     })
   }
-  const engine = createMemo(() => build(entries()))
+  const engine = createMemo(() => build(records()))
   /** Includes an unregistered item provisionally so initial/server part output has IDs and state. */
   const forEntry = (entry: AccordionEntry) =>
-    entries().includes(entry) ? engine() : build([...entries(), entry])
+    records().some((record) => record.entry === entry)
+      ? engine()
+      : build([...records(), { entry, snapshot: { disabled: entry.disabled() } }])
 
-  let registered: AccordionEntry[] = []
-  /** Publishes a trigger-sorted entry list and removes only this identity during cleanup. */
-  const register = (entry: AccordionEntry) => {
-    registered = [...registered, entry].sort(byDomOrder)
-    setEntries(registered)
-    return () => {
-      registered = registered.filter((other) => other !== entry)
-      setEntries(registered)
+  let registered: readonly AccordionRecord[] = []
+  const publish = (next: readonly AccordionRecord[]) => {
+    registered = next
+    // Server items render provisionally, and no signal may be written there.
+    if (!isServer) setRecords(next)
+  }
+  /** Publishes a trigger-sorted list; updates keep their position and removal matches identity. */
+  const register: AccordionContextValue['register'] = (entry, snapshot) => {
+    publish([...registered, { entry, snapshot }].sort(byDomOrder))
+    return {
+      update: (next) =>
+        publish(
+          registered.map((record) => (record.entry === entry ? { entry, snapshot: next } : record))
+        ),
+      dispose: () => publish(registered.filter((record) => record.entry !== entry)),
     }
   }
 

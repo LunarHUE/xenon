@@ -2,7 +2,7 @@ import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
 import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import { Show, createEffect, createMemo, createUniqueId, omit, onSettled, untrack } from 'solid-js'
+import { Show, createEffect, createMemo, createUniqueId, omit, untrack } from 'solid-js'
 
 import { AccordionItemContext, useAccordion, useAccordionItem } from './context'
 import type { AccordionEntry, AccordionItemContextValue } from './context'
@@ -10,6 +10,7 @@ import { serverAssociations } from '../field/server-associations'
 import { disclosureTrigger } from '../internal/disclosure-trigger'
 import { createPartId } from '../internal/part-id'
 import { createPresence, measure } from '../internal/presence'
+import { createRegistration } from '../internal/registration'
 import { spread } from '../spread'
 
 /** Item-owned identity, disabled state, and mounting override. */
@@ -70,7 +71,7 @@ export type AccordionPanelProps<T extends ValidComponent = 'div'> = Omit<
 
 /**
  * Provides stable item IDs and {@link createPresence} lifecycle to its descendants.
- * Registers after settling and removes the entry on owner cleanup. Local forceMount
+ * Registers in its first effect and removes the entry on owner cleanup. Local forceMount
  * overrides root presence attributes as well as the panel mounting decision.
  * @throws If rendered outside Accordion.
  */
@@ -113,7 +114,10 @@ export function AccordionItem<T extends ValidComponent = 'div'>(
     forceMount: () => own.forceMount ?? context.forceMount(),
   })
 
-  onSettled(() => context.register(entry))
+  createRegistration(
+    () => ({ disabled: entry.disabled() }),
+    (snapshot) => context.register(entry, snapshot)
+  )
 
   const value: AccordionItemContextValue = {
     entry,

@@ -1,15 +1,16 @@
 import type { AnyPart, RadioItemHost, RadioValue } from '@xenon-ui/core'
-import { dynamic, isServer } from '@solidjs/web'
+import { dynamic } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import { Show, createEffect, omit, onCleanup, onSettled } from 'solid-js'
+import { Show, createEffect, omit } from 'solid-js'
 
 import { createHydratedReference } from '../field/hydrated-reference'
 import { callEventHandler } from '../internal/events'
 import { booleanAttribute, setRef } from '../internal/host'
 import { useRadioGroup } from './context'
-import type { RadioGroupEntry } from './context'
+import type { RadioItemElements } from './context'
 import { gate } from '../internal/gate'
 import { changeKey, hiddenStyle } from '../internal/native'
+import { createRegistration } from '../internal/registration'
 import { spread } from '../spread'
 import { toolbarHost } from '../internal/toolbar-host'
 
@@ -59,7 +60,7 @@ function hostOf(as: ValidComponent | undefined): RadioItemHost {
  * falling back to its controlled value; native change events schedule checked
  * repair even when the author cancels selection.
  *
- * Registration occurs while rendering on the server, on settlement in the client,
+ * Registration occurs while rendering on the server, in an effect on the client,
  * and unregisters with the owner. Item description IDs precede group IDs. Other
  * author host attributes override core attributes, except native inputs omit
  * author aria-checked so their checked property remains authoritative. This
@@ -87,30 +88,27 @@ export function RadioGroupItem<T extends ValidComponent = 'input'>(
   const interactive = () => context.interactive() && !disabled()
   const checked = () => context.selected() === own.value
 
-  const entry: RadioGroupEntry = {
-    el: null,
-    input: null,
-    value: () => own.value,
-    disabled,
-  }
+  const elements: RadioItemElements = { el: null, input: null }
 
   const ref = (node: HTMLElement) => {
-    entry.el = node
-    if (node instanceof HTMLInputElement) entry.input = node
+    elements.el = node
+    if (node instanceof HTMLInputElement) elements.input = node
     setRef(() => own.ref, node)
   }
 
   const mirrorRef = (node: HTMLInputElement) => {
-    entry.input = node
+    elements.input = node
   }
 
-  if (isServer) onCleanup(context.register(entry))
-  onSettled(() => context.register(entry))
+  createRegistration(
+    () => ({ value: own.value, disabled: disabled() }),
+    (snapshot) => context.register(elements, snapshot)
+  )
 
   createEffect(
     () => context.fallback() === own.value,
     (value) => {
-      if (entry.input) entry.input.defaultChecked = value
+      if (elements.input) elements.input.defaultChecked = value
     }
   )
 

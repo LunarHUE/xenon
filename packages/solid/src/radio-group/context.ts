@@ -2,19 +2,30 @@ import type { AnyPart } from '@xenon-ui/core'
 import type { RadioItemHost, RadioValue } from '@xenon-ui/core'
 import { createContext, useContext } from 'solid-js'
 
+import type { Registration } from '../internal/registration'
+
 /** Author-compatible tabindex; undefined leaves the attribute out. */
 type TabIndex = AnyPart['attrs']['tabindex'] | string
 
-/** Mounted item registration used for navigation and native checked-state repair. */
-export interface RadioGroupEntry {
+/** Elements owned by one item. The object is the item's identity in the group. */
+export interface RadioItemElements {
   /** Visible focus target; null until its ref runs. */
   el: HTMLElement | null
   /** Native radio or custom host's form mirror, when present. */
   input: HTMLInputElement | null
-  /** Current item identity, preserving its string or number type. */
-  value: () => RadioValue
-  /** Current disabled flag for this item alone. */
-  disabled: () => boolean
+}
+
+/** Plain item state the group reads, published by the item instead of read from its props. */
+export interface RadioItemSnapshot {
+  /** Item identity, preserving its string or number type. */
+  value: RadioValue
+  /** Disabled flag for this item alone. */
+  disabled: boolean
+}
+
+/** Item record used for navigation and native checked-state repair. */
+export interface RadioGroupEntry extends RadioItemSnapshot {
+  elements: RadioItemElements
 }
 
 /** Host and item description supplied to the core part factory. */
@@ -27,8 +38,11 @@ export interface RadioItemRequest {
 
 /** Reactive group services consumed by descendant radio items. */
 export interface RadioGroupContextValue {
-  /** Adds an entry, sorts available elements by DOM order, and returns its unregister callback. */
-  register: (entry: RadioGroupEntry) => () => void
+  /** Adds an item and sorts available elements by DOM order. Updates keep its position. */
+  register: (
+    elements: RadioItemElements,
+    snapshot: RadioItemSnapshot
+  ) => Registration<RadioItemSnapshot>
   /** Builds current attributes and handlers for the requested item and host. */
   part: (value: RadioValue, request: RadioItemRequest) => AnyPart
   /**

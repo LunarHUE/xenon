@@ -3,8 +3,18 @@ import type { CollapsibleIds } from '@xenon-ui/core'
 import { createContext, useContext } from 'solid-js'
 
 import type { ClaimPartId } from '../internal/part-id'
+import type { Registration } from '../internal/registration'
 
-/** Stable item identity and live state shared by root and parts. */
+/** Item inputs the root reads in its own computations, published as plain values. */
+export interface AccordionItemSnapshot {
+  /** Item-local disabled flag, excluding the root's. */
+  disabled: boolean
+}
+
+/**
+ * Stable item identity and live state shared by root and parts. The accessors may read
+ * the item's props, so only computations owned by the item may call them.
+ */
 export interface AccordionEntry {
   /** Selection identity captured once by Accordion.Item. Use unique values. */
   value: string
@@ -24,8 +34,11 @@ export interface AccordionEntry {
 
 /** Root registration and part-generation contracts. */
 export interface AccordionContextValue {
-  /** Adds an entry in trigger DOM order and returns idempotent removal; caller owns cleanup. */
-  register(entry: AccordionEntry): () => void
+  /** Adds an entry in trigger DOM order. Updates keep its position and disposal removes only this entry. */
+  register(
+    entry: AccordionEntry,
+    snapshot: AccordionItemSnapshot
+  ): Registration<AccordionItemSnapshot>
   /** Current item wrapper attributes, including provisional entries before registration. */
   item(entry: AccordionEntry): AnyPart
   /** Current native trigger bundle with disclosure and navigation handlers. */
