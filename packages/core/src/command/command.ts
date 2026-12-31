@@ -133,21 +133,21 @@ export function command(options: CommandOptions): CommandResult {
   let items = filtering
     ? options.items.filter((item) => scores.get(item.value)! > 0)
     : options.items
-  const groupOrder: string[] = []
-  for (const item of items)
-    if (item.group !== undefined && !groupOrder.includes(item.group)) groupOrder.push(item.group)
+  const groups = new Set<string>()
+  for (const item of items) if (item.group !== undefined) groups.add(item.group)
+  const groupOrder = [...groups]
   if (filtering && options.sort !== false) {
     const best = new Map<string | undefined, number>()
     for (const item of items)
       best.set(item.group, Math.max(best.get(item.group) ?? 0, scores.get(item.value)!))
     const rank = (group: string | undefined) => (group === undefined ? Infinity : best.get(group)!)
     groupOrder.sort((a, b) => rank(b) - rank(a))
+    const positions = new Map(groupOrder.map((group, index) => [group, index]))
+    const position = (item: CommandItem) =>
+      item.group === undefined ? -1 : positions.get(item.group)!
     // Ungrouped items lead, as in cmdk; Array.sort is stable for equal scores.
     items = [...items].sort(
-      (a, b) =>
-        (a.group === undefined ? -1 : groupOrder.indexOf(a.group)) -
-          (b.group === undefined ? -1 : groupOrder.indexOf(b.group)) ||
-        scores.get(b.value)! - scores.get(a.value)!
+      (a, b) => position(a) - position(b) || scores.get(b.value)! - scores.get(a.value)!
     )
   }
   const byValue = new Map(items.map((item) => [item.value, item]))
