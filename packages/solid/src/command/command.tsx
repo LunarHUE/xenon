@@ -335,15 +335,19 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
     () => engine().state.activeValue,
     (value) => {
       if (value === undefined) return
-      const list = untrack(virtual)
-      if (list) {
-        const index = untrack(() => list.index(value))
-        if (index >= 0) list.handle.scrollToIndex(index)
-        return
-      }
-      untrack(root)
-        ?.ownerDocument.getElementById(getCommandItemId(base, value))
-        ?.scrollIntoView?.({ block: 'nearest' })
+      // A controlled rename can briefly select a fallback before the item publishes.
+      onSettled(() => {
+        if (untrack(engine).state.activeValue !== value) return
+        const list = untrack(virtual)
+        if (list) {
+          const index = untrack(() => list.index(value))
+          if (index >= 0) list.handle.scrollToIndex(index)
+          return
+        }
+        untrack(root)
+          ?.ownerDocument.getElementById(getCommandItemId(base, value))
+          ?.scrollIntoView?.({ block: 'nearest' })
+      })
     }
   )
   const [message, setMessage] = createSignal('')

@@ -218,3 +218,26 @@ test('items swapping values in one update stay in DOM order', async () => {
   press(input, 'End')
   expect(active()).toHaveTextContent('Row 2')
 })
+
+test('renaming the controlled active item keeps scrolling on that item', async () => {
+  const [value, setValue] = createSignal('before')
+  const view = render(() => (
+    <Command activeValue={value()}>
+      <Command.Input />
+      <Command.List>
+        <Command.Item value="first">First</Command.Item>
+        <Command.Item value={value()}>Target</Command.Item>
+      </Command.List>
+    </Command>
+  ))
+  await settle()
+  const first = view.getByText('First')
+  const target = view.getByText('Target')
+  first.scrollIntoView = vi.fn()
+  target.scrollIntoView = vi.fn()
+  setValue('after')
+  await settle()
+  expect(view.getByRole('combobox')).toHaveAttribute('aria-activedescendant', target.id)
+  expect(first.scrollIntoView).not.toHaveBeenCalled()
+  expect(target.scrollIntoView).toHaveBeenCalledTimes(1)
+})
