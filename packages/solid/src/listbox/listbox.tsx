@@ -19,6 +19,7 @@ import {
 import { serverAssociations } from '../field/server-associations'
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
+import { createTypeaheadBuffer } from '../internal/typeahead-buffer'
 import { spread } from '../spread'
 import { VirtualList, useVirtualList } from '../virtual-list/virtual-list'
 import type {
@@ -166,11 +167,10 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
     untrack(() => own.defaultActiveValue)
   )
   const [entries, setEntries] = createSignal<Entry[]>([], { ownedWrite: true })
-  const [search, setSearch] = createSignal('')
+  const typeahead = createTypeaheadBuffer()
   const [anchor, setAnchor] = createSignal<string>()
   const [ambient, setAmbient] = createSignal<'ltr' | 'rtl'>('ltr', { ownedWrite: true })
   let registered: Entry[] = []
-  let timer: ReturnType<typeof setTimeout> | undefined
   let host: HTMLElement | undefined
   let focusing = false
   /** Options rendered on the server by value, in render order. */
@@ -229,7 +229,7 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
         own.items ? !!data().get(key)?.disabled : (entryFor(key)?.disabled() ?? false),
       textValue: (key) =>
         own.items ? (data().get(key)?.textValue ?? key) : (entryFor(key)?.text() ?? key),
-      search: search(),
+      search: typeahead.search(),
       anchorValue: anchor(),
       onAnchorChange: setAnchor,
       onActiveChange: focus,
@@ -237,11 +237,7 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
         if (own.value === undefined) setValue(next)
         own.onValueChange?.(next)
       },
-      onSearchChange(next) {
-        setSearch(next)
-        clearTimeout(timer)
-        timer = setTimeout(() => setSearch(''), 700)
-      },
+      onSearchChange: typeahead.update,
     })
   const engine = createMemo(() =>
     build(own.items ? own.items.map((item) => item.value) : entries().map((entry) => entry.value()))
@@ -301,7 +297,6 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
     },
     item: (value) => (associations ? serverItem(value) : engine().parts.item(value)),
   }
-  onCleanup(() => clearTimeout(timer))
   onSettled(() => {
     const direction =
       own.dir ??

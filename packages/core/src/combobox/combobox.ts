@@ -1,4 +1,5 @@
 import { collection } from '../collection'
+import { indexBy } from '../internal/index-by'
 import type { PartProps } from '../part'
 
 /** A stable form value and its searchable display label. Values must be unique. */
@@ -127,9 +128,10 @@ export function combobox(options: ComboboxOptions): ComboboxResult {
         ? options.filter(item, inputValue)
         : item.label.toLocaleLowerCase().includes(inputValue.toLocaleLowerCase()))
   )
+  const byValue = indexBy(items, (item) => item.value)
   const enabled = collection({
     items: items.map((item) => item.value),
-    disabled: (value) => !!items.find((item) => item.value === value)?.disabled,
+    disabled: (value) => !!byValue.get(value)?.disabled,
   })
   const activeValue = enabled.navigable.includes(options.activeValue ?? '')
     ? options.activeValue
@@ -144,7 +146,7 @@ export function combobox(options: ComboboxOptions): ComboboxResult {
     if (value !== open) options.onOpenChange?.(value)
   }
   const choose = (value: string) => {
-    const item = items.find((candidate) => candidate.value === value)
+    const item = byValue.get(value)
     if (!interactive || !item || item.disabled) return
     if (value !== options.value) options.onValueChange?.(value)
     if (inputValue !== item.label) options.onInputValueChange?.(item.label, { reason: 'selection' })
@@ -233,7 +235,7 @@ export function combobox(options: ComboboxOptions): ComboboxResult {
       },
       content: { attrs: { id: `${options.id}-listbox`, role: 'listbox', tabindex: -1 }, on: {} },
       item(value) {
-        const item = items.find((candidate) => candidate.value === value)
+        const item = byValue.get(value)
         const disabled = !!options.disabled || !item || !!item.disabled
         return {
           attrs: {

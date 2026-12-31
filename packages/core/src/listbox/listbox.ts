@@ -1,5 +1,6 @@
 import { collection } from '../collection/collection'
 import { selection } from '../selection/selection'
+import { typeahead } from '../internal/typeahead'
 import type { PartProps } from '../part'
 
 /** Scalar single selection, array multiple selection, or empty single selection. */
@@ -124,22 +125,16 @@ export function listbox(options: ListboxOptions) {
       return
     }
     if (event.key.length !== 1) return
-    const search = (options.search ?? '') + event.key.toLocaleLowerCase()
-    options.onSearchChange?.(search)
-    const repeated = [...search].every((letter) => letter === search[0])
-    const query = repeated ? search[0]! : search
-    const start = from === undefined ? -1 : order.navigable.indexOf(from)
-    for (let offset = repeated ? 1 : 0; offset <= order.navigable.length; offset++) {
-      const candidate =
-        order.navigable[(start + offset + order.navigable.length) % order.navigable.length]
-      if (
-        candidate !== undefined &&
-        (options.textValue?.(candidate) ?? candidate).trim().toLocaleLowerCase().startsWith(query)
-      ) {
-        active(candidate)
-        break
-      }
-    }
+    const result = typeahead({
+      items: order.navigable,
+      current: from,
+      search: options.search,
+      key: event.key,
+      textValue: (value) => options.textValue?.(value) ?? value,
+    })
+    options.onSearchChange?.(result.search)
+    const match = result.match
+    if (match !== undefined) active(match)
     event.preventDefault()
   }
   const root: PartProps<'div'> = {

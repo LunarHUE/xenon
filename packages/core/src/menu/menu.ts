@@ -1,4 +1,5 @@
 import { composite } from '../composite/composite'
+import { typeahead } from '../internal/typeahead'
 import type { PartProps } from '../part'
 
 /** Caller-owned menu visibility, navigation order, and typeahead buffer. */
@@ -149,23 +150,17 @@ export function menu<T>(options: MenuOptions<T>) {
             (event.key === ' ' && !options.search)
           )
             return
-          const search = (options.search ?? '') + event.key.toLocaleLowerCase()
-          options.onSearchChange?.(search)
-          const repeated = [...search].every((letter) => letter === search[0])
-          const query = repeated ? search[0]! : search
-          const start = options.items.indexOf(value)
-          for (let offset = repeated ? 1 : 0; offset <= options.items.length; offset++) {
-            const candidate =
-              options.items[(start + offset + options.items.length) % options.items.length]
-            if (
-              candidate !== undefined &&
-              !options.disabled?.(candidate) &&
-              options.textValue?.(candidate).trim().toLocaleLowerCase().startsWith(query)
-            ) {
-              options.onActiveChange?.(candidate)
-              break
-            }
-          }
+          const result = typeahead({
+            items: options.items,
+            current: value,
+            search: options.search,
+            key: event.key,
+            textValue: (item) => options.textValue?.(item),
+            disabled: (item) => options.disabled?.(item) ?? false,
+          })
+          options.onSearchChange?.(result.search)
+          const match = result.match
+          if (match !== undefined) options.onActiveChange?.(match)
           event.preventDefault()
         },
       },

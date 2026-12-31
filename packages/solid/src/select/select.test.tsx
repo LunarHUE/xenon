@@ -1,5 +1,5 @@
 import { cleanup, render } from '@solidjs/testing-library'
-import { createSignal, flush } from 'solid-js'
+import { createSignal, flush, For } from 'solid-js'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { Select } from './index'
 import { Field } from '../field'
@@ -296,4 +296,58 @@ test('Select Portal and Viewport preserve listbox semantics and native form owne
     view.unmount()
     mount.remove()
   }
+})
+
+test('default labels for mounted options read metadata a linear number of times', () => {
+  function mount(size: number) {
+    let reads = 0
+    const values = Array.from({ length: size }, (_, i) => String(i))
+    const options = values.map((value) => ({
+      get value() {
+        reads++
+        return value
+      },
+      label: 'Item ' + value,
+      disabled: value === '0',
+    }))
+    const view = render(() => (
+      <Select items={options} defaultOpen>
+        <Select.Trigger aria-label="Item" />
+        <Select.Positioner>
+          <Select.Content>
+            <For each={values}>{(value) => <Select.Item value={value} />}</For>
+          </Select.Content>
+        </Select.Positioner>
+      </Select>
+    ))
+    flush()
+    const rows = view.container.querySelectorAll('[role="option"]')
+    expect(rows).toHaveLength(size)
+    expect(rows[0]?.textContent).toBe('Item 0')
+    expect(rows[size - 1]?.textContent).toBe('Item ' + (size - 1))
+    view.unmount()
+    return reads
+  }
+  expect(mount(160)).toBeLessThan(5 * mount(40))
+})
+
+test('default labels follow replaced metadata while custom children win', () => {
+  const [options, replace] = createSignal(items)
+  const view = render(() => (
+    <Select items={options()} defaultOpen>
+      <Select.Trigger aria-label="Fruit" />
+      <Select.Positioner>
+        <Select.Content>
+          <Select.Item value="a">Custom</Select.Item>
+          <Select.Item value="b" />
+        </Select.Content>
+      </Select.Positioner>
+    </Select>
+  ))
+  const labels = () =>
+    Array.from(view.container.querySelectorAll('[role="option"]'), (row) => row.textContent)
+  expect(labels()).toEqual(['Custom', 'Banana'])
+  replace(items.map((item) => ({ ...item, label: item.label.toUpperCase() })))
+  flush()
+  expect(labels()).toEqual(['Custom', 'BANANA'])
 })

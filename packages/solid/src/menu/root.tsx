@@ -18,6 +18,7 @@ import type { MenuContextValue, MenuEntry, MenuTriggerEntry } from './context'
 import { attachOverlayHandle, createOverlayHandle } from '../internal/overlay-handle'
 import type { OverlayHandle } from '../internal/overlay-handle'
 import { renderChildren } from '../internal/render-children'
+import { createTypeaheadBuffer } from '../internal/typeahead-buffer'
 import type { LayerHandle } from '@xenon-ui/dom'
 import type { PositioningAnchor } from '../positioning'
 
@@ -125,7 +126,7 @@ export function createMenu<Payload>(
   })
   const [entries, setEntries] = createSignal<MenuEntry[]>([], { ownedWrite: true })
   const [active, setActive] = createSignal<MenuEntry>()
-  const [search, setSearch] = createSignal('')
+  const typeahead = createTypeaheadBuffer()
   const [restore, setRestore] = createSignal(true)
   const [focusRevision, setFocusRevision] = createSignal(0)
   const [revision, setRevision] = createSignal(0, { ownedWrite: true })
@@ -145,7 +146,6 @@ export function createMenu<Payload>(
   let registered: MenuEntry[] = []
   /** Requested opening edge, retained for the content focus scope's initial target. */
   let edge: 'first' | 'last' | 'content' = 'first'
-  let searchTimer: ReturnType<typeof setTimeout> | undefined
   let hoverTimer: ReturnType<typeof setTimeout> | undefined
   const open = () => (parent?.open() ?? true) && (props.open ?? internal())
   /** Stores active identity before focusing its current host without scrolling. */
@@ -167,8 +167,7 @@ export function createMenu<Payload>(
         return
       }
     } else {
-      clearTimeout(searchTimer)
-      setSearch('')
+      typeahead.reset()
     }
     if (untrack(open) === next) return
     // Reopening mid-exit keeps the existing focus scope, which never reapplies
@@ -210,14 +209,10 @@ export function createMenu<Payload>(
       ids: { trigger: triggerId(), content: contentId() },
       disabled: (entry: MenuEntry) => entry.disabled(),
       textValue: (entry: MenuEntry) => entry.text(),
-      search: search(),
+      search: typeahead.search(),
       onActiveChange: focus,
       onOpenChange: change,
-      onSearchChange(value: string) {
-        setSearch(value)
-        clearTimeout(searchTimer)
-        searchTimer = setTimeout(() => setSearch(''), 700)
-      },
+      onSearchChange: typeahead.update,
     })
     if (edge !== 'content') return result
     const item = result.parts.item
@@ -386,10 +381,7 @@ export function createMenu<Payload>(
         })
       )
     )
-  onCleanup(() => {
-    clearTimeout(searchTimer)
-    clearTimeout(hoverTimer)
-  })
+  onCleanup(() => clearTimeout(hoverTimer))
   const handle = untrack(() => props.handle)
   if (handle)
     onCleanup(

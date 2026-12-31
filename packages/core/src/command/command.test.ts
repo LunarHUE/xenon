@@ -78,6 +78,21 @@ describe('command', () => {
       items.filter((item) => item.value.toLowerCase().includes('o')).map((item) => item.value)
     )
   })
+  test('keeps ungrouped items first and ties in group and item order', () => {
+    const engine = make({
+      query: 'x',
+      filter: (item) => (item.value === 'top' ? 2 : 1),
+      items: [
+        { value: 'a', group: 'first' },
+        { value: 'b', group: 'second' },
+        { value: 'c', group: 'first' },
+        { value: 'top', group: 'last' },
+        { value: 'alone' },
+      ],
+    })
+    expect(engine.state.groups).toEqual(['last', 'first', 'second'])
+    expect(values(engine)).toEqual(['alone', 'top', 'a', 'c', 'b'])
+  })
   test('custom filters and server-side mode', () => {
     const exact = make({ query: 'Save', filter: (item, query) => (item.value === query ? 1 : 0) })
     expect(values(exact)).toEqual(['Save'])
