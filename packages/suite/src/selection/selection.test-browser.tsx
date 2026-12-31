@@ -62,6 +62,24 @@ test('Select keeps focus on its trigger, skips disabled options, submits and res
   expect(form.checkValidity()).toBe(false)
 })
 
+test.each(['Select fruit', 'Search fruit'])(
+  'clicking popup padding keeps %s ready for keyboard selection',
+  async (name) => {
+    const view = mount()
+    const control = view.getByRole('combobox', { name })
+    control.focus()
+    await userEvent.keyboard('{ArrowDown}')
+    await settle()
+    const popup = view.getByRole('listbox', { name })
+    await userEvent.click(popup, { position: { x: 4, y: 4 } })
+    expect(control).toHaveFocus()
+    expect(control).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await settle()
+    expect(new FormData(control.closest('form')!).get('fruit')).toBe('pear')
+  }
+)
+
 test('Combobox typing filters without committing and click accepts while retaining input focus', async () => {
   const view = mount()
   const input = view.getByRole('combobox', { name: 'Search fruit' })

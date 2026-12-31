@@ -77,6 +77,23 @@ test('popup search opens by keyboard, skips disabled options, restores focus, an
   expect(again.value).toBe('')
 })
 
+test('popup input still accepts pointer placement of the caret', async () => {
+  const view = mount(() => (
+    <Combobox items={items} inputPlacement="popup">
+      <Parts />
+    </Combobox>
+  ))
+  view.getByRole('combobox', { name: 'Framework' }).focus()
+  await userEvent.keyboard('{ArrowDown}')
+  const input = (await view.findByRole('combobox', {
+    name: 'Search frameworks',
+  })) as HTMLInputElement
+  await vi.waitFor(() => expect(input).toHaveFocus())
+  await userEvent.keyboard('solid')
+  await userEvent.click(input, { position: { x: 3, y: 8 } })
+  expect(input.selectionStart).toBe(0)
+})
+
 test('Tab and outside clicks dismiss without stealing intentional outside focus', async () => {
   const view = mount(() => (
     <>
