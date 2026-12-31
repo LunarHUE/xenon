@@ -1,6 +1,6 @@
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
-import type { AccordionOptions } from '@xenon-ui/core'
+import type { AccordionOptions, AnyPart } from '@xenon-ui/core'
 import type { CompositeDirection } from '@xenon-ui/core'
 import { accordion } from '@xenon-ui/core'
 import { dynamic, isServer } from '@solidjs/web'
@@ -10,6 +10,7 @@ import { createMemo, createSignal, omit, onSettled, untrack } from 'solid-js'
 import { AccordionContext } from './context'
 import type { AccordionContextValue, AccordionEntry, AccordionItemSnapshot } from './context'
 import { AccordionItem, AccordionPanel, AccordionTrigger } from './items'
+import { createOrderedRegistry } from '../internal/ordered-registry'
 import { spread } from '../spread'
 
 /** Single-mode key or empty state, or a multiple-mode array of open keys. */
@@ -48,21 +49,14 @@ interface AccordionRecord {
   snapshot: AccordionItemSnapshot
 }
 
-/** Sorts by known trigger hosts; pairs with missing hosts retain registration order. */
-function byDomOrder({ entry: a }: AccordionRecord, { entry: b }: AccordionRecord): number {
-  if (!a.el || !b.el) return 0
-  const relation = a.el.compareDocumentPosition(b.el)
-  if (relation & Node.DOCUMENT_POSITION_FOLLOWING) return -1
-  if (relation & Node.DOCUMENT_POSITION_PRECEDING) return 1
-  return 0
-}
-
 /**
- * Owns open selection, registered trigger order, and independent navigation focus.
+ * Owns open selection and registered trigger order. Navigation starts from the trigger
+ * that received the key, and never changes the open items.
  * Defined value selects controlled mode on each read; undefined releases control.
- * Item registration and requested DOM focus run after settling. Registration sorts
- * current trigger positions; later DOM-only moves are not observed. Ambient reading
- * direction is sampled after settling without observing ancestor attribute changes.
+ * Items register, and requested DOM focus moves, after settling. Every trigger keydown
+ * reads the DOM order again, so navigation follows keyed moves. No attribute depends on
+ * the order, so nothing observes it between keys. Ambient reading direction is sampled
+ * after settling without observing ancestor attribute changes.
  */
 function AccordionRoot<T extends ValidComponent = 'div'>(props: AccordionProps<T>): JSX.Element {
   const own = props as Own & { as?: ValidComponent }
@@ -84,10 +78,8 @@ function AccordionRoot<T extends ValidComponent = 'div'>(props: AccordionProps<T
     'children'
   )
 
-  // Keyed item disposal unregisters while its parent computation is running.
-  const [records, setRecords] = createSignal<readonly AccordionRecord[]>([], { ownedWrite: true })
+  const registry = createOrderedRegistry<AccordionRecord>((record) => record.entry.el)
   const [internal, setInternal] = createSignal<AccordionValue>(untrack(() => own.defaultValue))
-  const [active, setActive] = createSignal<string>()
   const [ambient, setAmbient] = createSignal<CompositeDirection>('ltr')
 
   const controlled = () => own.value !== undefined
@@ -104,16 +96,17 @@ function AccordionRoot<T extends ValidComponent = 'div'>(props: AccordionProps<T
   /**
    * Builds core state from published snapshots. Core reads itemDisabled while building,
    * so it must not reach an item's props. It reads ids and status only when an item asks
-   * for its own parts, so those stay live accessors.
+   * for its own parts, so those stay live accessors. Only a keydown passes `origin`, the
+   * item to navigate from; without it the parts report no navigation.
    */
-  const build = (list: readonly AccordionRecord[]) => {
+  const build = (list: readonly AccordionRecord[], origin?: string) => {
     const byValue = new Map(list.map((record) => [record.entry.value, record]))
     return accordion<string>({
       items: list.map((record) => record.entry.value),
       value: value(),
       mode: own.mode ?? 'single',
       collapsible: own.collapsible,
-      active: active(),
+      active: origin,
       disabled: disabled(),
       itemDisabled: (item) => byValue.get(item)?.snapshot.disabled ?? false,
       ids: (item) => byValue.get(item)?.entry.ids(),
@@ -124,41 +117,51 @@ function AccordionRoot<T extends ValidComponent = 'div'>(props: AccordionProps<T
       direction: own.dir ?? ambient(),
       loop: own.loop,
       onValueChange: change,
-      onActiveChange: (item) => {
-        setActive(item)
-        onSettled(() => byValue.get(item)?.entry.el?.focus())
-      },
+      onActiveChange:
+        origin === undefined
+          ? undefined
+          : (item) => {
+              onSettled(() => byValue.get(item)?.entry.el?.focus())
+            },
     })
   }
-  const engine = createMemo(() => build(records()))
-  /** Includes an unregistered item provisionally so initial/server part output has IDs and state. */
+  const engine = createMemo(() => build(registry.entries()))
+  const mounted = createMemo(() => new Set(registry.entries().map((record) => record.entry)))
+  /**
+   * Builds an unregistered item's parts from its own entry, so its first output has IDs and
+   * state. The server always does this, because its memos do not rerun as items register.
+   */
   const forEntry = (entry: AccordionEntry) =>
-    records().some((record) => record.entry === entry)
+    !isServer && mounted().has(entry)
       ? engine()
-      : build([...records(), { entry, snapshot: { disabled: entry.disabled() } }])
+      : build([{ entry, snapshot: { disabled: entry.disabled() } }])
 
-  let registered: readonly AccordionRecord[] = []
-  const publish = (next: readonly AccordionRecord[]) => {
-    registered = next
-    // Server items render provisionally, and no signal may be written there.
-    if (!isServer) setRecords(next)
-  }
-  /** Publishes a trigger-sorted list; updates keep their position and removal matches identity. */
   const register: AccordionContextValue['register'] = (entry, snapshot) => {
-    publish([...registered, { entry, snapshot }].sort(byDomOrder))
+    const registration = registry.register({ entry, snapshot })
     return {
-      update: (next) =>
-        publish(
-          registered.map((record) => (record.entry === entry ? { entry, snapshot: next } : record))
-        ),
-      dispose: () => publish(registered.filter((record) => record.entry !== entry)),
+      update: (next) => registration.update({ entry, snapshot: next }),
+      dispose: registration.dispose,
+    }
+  }
+  /** Replaces the rendered keydown with one that navigates the order at the time of the event. */
+  const trigger = (entry: AccordionEntry): AnyPart => {
+    const part = forEntry(entry).parts.trigger(entry.value)
+    return {
+      attrs: part.attrs,
+      on: {
+        ...part.on,
+        keydown(event: KeyboardEvent) {
+          const { on } = build(registry.refresh(), entry.value).parts.trigger(entry.value)
+          on.keydown?.(event as never)
+        },
+      },
     }
   }
 
   const context: AccordionContextValue = {
     register,
     item: (entry) => forEntry(entry).parts.item(entry.value),
-    trigger: (entry) => forEntry(entry).parts.trigger(entry.value),
+    trigger,
     panel: (entry) => forEntry(entry).parts.panel(entry.value),
     isOpen: (item) => engine().state.isOpen(item),
     disabled,

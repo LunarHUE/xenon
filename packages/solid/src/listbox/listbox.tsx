@@ -19,6 +19,8 @@ import {
 import { serverAssociations } from '../field/server-associations'
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
+import { createOrderObserver } from '../internal/order-observer'
+import { createOrderedRegistry } from '../internal/ordered-registry'
 import { createRegistration } from '../internal/registration'
 import type { Registration } from '../internal/registration'
 import { createTypeaheadBuffer } from '../internal/typeahead-buffer'
@@ -128,8 +130,28 @@ interface Entry {
   snapshot: ItemSnapshot
   readonly host: ItemHost
 }
-const order = (a: Entry, b: Entry) =>
-  a.host.el && b.host.el ? (a.host.el.compareDocumentPosition(b.host.el) & 4 ? -1 : 1) : 0
+/** Active option when none is requested, or the requested one is absent or disabled. */
+interface Fallback {
+  entry: Entry
+  /** Value at the time, since a renamed entry keeps its identity. */
+  value: string
+  requested: string | undefined
+  /** Serialized selection. */
+  selection: string
+}
+const sameFallback = (a: Fallback | undefined, b: Fallback | undefined) =>
+  a?.entry === b?.entry &&
+  a?.value === b?.value &&
+  a?.requested === b?.requested &&
+  a?.selection === b?.selection
+/** Indexes options by value. The first of a repeated value wins. */
+function byFirstValue(entries: readonly Entry[]): ReadonlyMap<string, Entry> {
+  const index = new Map<string, Entry>()
+  for (const entry of entries)
+    if (!index.has(entry.snapshot.value)) index.set(entry.snapshot.value, entry)
+  return index
+}
+const valuesOf = (entries: readonly Entry[]) => entries.map((entry) => entry.snapshot.value)
 /** Root-owned engine and option registration. */
 interface ContextValue {
   /** Current core snapshot. */
@@ -148,8 +170,9 @@ const Context = /* @__PURE__ */ createContext<ContextValue>()
  * Owns controlled/uncontrolled selection, active identity, DOM order, and a 700ms
  * typeahead timeout. Roving focus is the default; virtualFocus leaves DOM focus
  * with the caller. Initialization and focus navigation do not change selection.
- * Registration sorts known hosts. Child-list mutations refresh navigation order
- * after the mutation observer runs, including moves that preserve item owners.
+ * Without items data, options follow DOM order. Keys and clicks read moves made earlier
+ * in the same event, and one observer publishes the rest. A move alone keeps the active
+ * option. With items data, that order applies and nothing is observed.
  */
 export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProps<T>): JSX.Element {
   const own = props as Own & { as?: ValidComponent; id?: string; children?: JSX.Element }
@@ -180,27 +203,20 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
   const [activeValue, setActiveValue] = createSignal<string | undefined>(
     untrack(() => own.defaultActiveValue)
   )
-  const [entries, setEntries] = createSignal<Entry[]>([], { ownedWrite: true })
+  const registry = createOrderedRegistry<Entry>((entry) => entry.host.el)
+  const [root, setRoot] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true })
   const typeahead = createTypeaheadBuffer()
   const [anchor, setAnchor] = createSignal<string>()
   const [ambient, setAmbient] = createSignal<'ltr' | 'rtl'>('ltr', { ownedWrite: true })
-  let registered: Entry[] = []
   let host: HTMLElement | undefined
   let focusing = false
   /** Options rendered on the server by value, in render order. */
   const rendered = new Map<string, Entry>()
-  /** Mounted options by value. The first of a repeated value wins. */
-  const byValue = createMemo(() => {
-    const index = new Map<string, Entry>()
-    for (const entry of entries())
-      if (!index.has(entry.snapshot.value)) index.set(entry.snapshot.value, entry)
-    return index
-  })
+  /** Mounted options by value. */
+  const byValue = createMemo(() => byFirstValue(registry.entries()))
   const entryFor = (key: string) => (isServer ? rendered : byValue()).get(key)
-  const textFor = (key: string) => {
-    const entry = entryFor(key)
-    return entry?.snapshot.textValue ?? entry?.host.el?.textContent ?? key
-  }
+  const textOf = (key: string, entry: Entry | undefined) =>
+    entry?.snapshot.textValue ?? entry?.host.el?.textContent ?? key
   const virtual = untrack(() => own.virtual)
   const [list, setList] = createSignal<VirtualListContextValue | undefined>(undefined, {
     ownedWrite: true,
@@ -236,11 +252,27 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
   }
   const selection = () => own.value ?? value()
   const requested = () => own.activeValue ?? activeValue()
-  const build = (items: readonly string[]) =>
+  const selectionKey = () => JSON.stringify(selection())
+  /**
+   * Fallback kept across moves until another option is active or the request or selection
+   * changes. Only a move sets it, which also publishes the entries, so it needs no signal.
+   */
+  let fallback: Fallback | undefined
+  /** Fallback last resolved from an order known to match the DOM. Only this one is kept. */
+  let settled: Fallback | undefined
+  /** The active option for core, which otherwise falls back to the option that is now first. */
+  const activeIn = (entryIn: (key: string) => Entry | undefined) => {
+    const key = requested()
+    if (own.items || !fallback || fallback.requested !== key) return key
+    const entry = key === undefined ? undefined : entryIn(key)
+    if (entry && !entry.snapshot.disabled) return key
+    return fallback.selection === selectionKey() ? fallback.entry.snapshot.value : key
+  }
+  const build = (items: readonly string[], entryIn = entryFor) =>
     listbox({
       items,
       value: selection(),
-      activeValue: requested(),
+      activeValue: activeIn(entryIn),
       selectionMode: own.selectionMode,
       disabled: booleanAttribute(own.disabled),
       readonly: booleanAttribute(own.readonly),
@@ -250,8 +282,9 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       virtualFocus: own.virtualFocus,
       id: own.id ?? base,
       isItemDisabled: (key) =>
-        own.items ? !!data().get(key)?.disabled : (entryFor(key)?.snapshot.disabled ?? false),
-      textValue: (key) => (own.items ? (data().get(key)?.textValue ?? key) : textFor(key)),
+        own.items ? !!data().get(key)?.disabled : (entryIn(key)?.snapshot.disabled ?? false),
+      textValue: (key) =>
+        own.items ? (data().get(key)?.textValue ?? key) : textOf(key, entryIn(key)),
       search: typeahead.search(),
       anchorValue: anchor(),
       onAnchorChange: setAnchor,
@@ -263,12 +296,43 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       onSearchChange: typeahead.update,
     })
   const engine = createMemo(() =>
-    build(
-      own.items
-        ? own.items.map((item) => item.value)
-        : entries().map((entry) => entry.snapshot.value)
-    )
+    build(own.items ? own.items.map((item) => item.value) : valuesOf(registry.entries()))
   )
+  /** Builds from entries that may not have been committed yet. */
+  const buildFrom = (entries: readonly Entry[]) => {
+    const index = byFirstValue(entries)
+    return build(valuesOf(entries), (key) => index.get(key))
+  }
+  /** The fallback these entries resolve to; undefined when the requested option is active. */
+  const fallbackIn = (
+    entries: readonly Entry[],
+    value: string | undefined
+  ): Fallback | undefined => {
+    const request = requested()
+    if (value === undefined || value === request) return undefined
+    const entry = entries.find((option) => option.snapshot.value === value)
+    return entry && { entry, value, requested: request, selection: selectionKey() }
+  }
+  /**
+   * Re-reads DOM order. A move keeps the active option, even one that was only a fallback. A
+   * fallback first resolved in the old order, such as after a removal, resolves again.
+   */
+  const refresh = () => {
+    const before = registry.current()
+    const next = registry.refresh()
+    if (next !== before) {
+      const previous = fallbackIn(before, buildFrom(before).state.activeValue)
+      fallback = sameFallback(previous, settled) ? previous : undefined
+      settled = fallbackIn(next, buildFrom(next).state.activeValue)
+    }
+    return next
+  }
+  /** Current parts for an event, including moves the committed engine has not seen. */
+  const latest = () => {
+    if (own.items) return engine()
+    const next = refresh()
+    return next === registry.entries() ? engine() : buildFrom(next)
+  }
   // The server memo runs before any option registers, so without items data the root
   // defers the attributes that depend on its options until they have rendered.
   const associations = isServer && !untrack(() => own.items) ? serverAssociations() : undefined
@@ -289,7 +353,17 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
     return state.activeValue === written ? parts.root.attrs : { ...parts.root.attrs, tabindex: 0 }
   }
   const rootPart = (): AnyPart => {
-    const part = engine().parts.root
+    const core = engine().parts.root
+    const part: AnyPart = {
+      ...core,
+      on: {
+        ...core.on,
+        keydown(event: KeyboardEvent) {
+          // An option that handled the key has already prevented it.
+          if (!event.defaultPrevented) latest().parts.root.on.keydown?.(event as never)
+        },
+      },
+    }
     // Custom hosts may inspect their props, so they never receive deferred attributes.
     if (!associations || typeof (own.as ?? 'div') !== 'string') return part
     const defer = (name: 'tabindex' | 'aria-activedescendant' | 'data-empty') => {
@@ -306,6 +380,26 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       },
     }
   }
+  const clientItem = (value: string): AnyPart => {
+    const part = engine().parts.item(value)
+    return {
+      ...part,
+      on: {
+        ...part.on,
+        // A shift click selects a range, which depends on the order too.
+        click(event: MouseEvent) {
+          latest()
+            .parts.item(value)
+            .on.click?.(event as never)
+        },
+        keydown(event: KeyboardEvent) {
+          latest()
+            .parts.item(value)
+            .on.keydown?.(event as never)
+        },
+      },
+    }
+  }
   const context: ContextValue = {
     engine,
     virtualFocus: () => own.virtualFocus ?? false,
@@ -318,25 +412,25 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
         rendered.set(snapshot.value, entry)
         return { update() {}, dispose() {} }
       }
-      const publish = (next: Entry[]) => {
-        registered = next
-        setEntries(next)
-      }
-      publish([...registered, entry].sort(order))
+      const record = registry.register(entry)
       return {
         update(next) {
+          if (fallback?.entry === entry && next.value !== entry.snapshot.value) fallback = undefined
           entry.snapshot = next
           host.value = next.value
-          publish([...registered])
+          record.update(entry)
         },
-        dispose: () => publish(registered.filter((other) => other !== entry)),
+        dispose() {
+          if (fallback?.entry === entry) fallback = undefined
+          record.dispose()
+        },
       }
     },
     published(host) {
-      if (!isServer) entries()
+      if (!isServer) registry.entries()
       return host.value
     },
-    item: (value) => (associations ? serverItem(value) : engine().parts.item(value)),
+    item: (value) => (associations ? serverItem(value) : clientItem(value)),
   }
   onSettled(() => {
     const direction =
@@ -344,16 +438,23 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       host?.parentElement?.closest('[dir]')?.getAttribute('dir') ??
       host?.ownerDocument.dir
     setAmbient(direction === 'rtl' ? 'rtl' : 'ltr')
-    if (!host) return
-    const observer = new MutationObserver(() => {
-      const ordered = [...registered].sort(order)
-      if (ordered.some((entry, index) => entry !== registered[index])) {
-        registered = ordered
-        setEntries(registered)
-      }
+  })
+  createOrderObserver(() => (virtual || own.items ? undefined : root()), refresh)
+  const shown = createMemo(
+    () =>
+      isServer || own.items
+        ? undefined
+        : fallbackIn(registry.entries(), engine().state.activeValue),
+    { equals: sameFallback }
+  )
+  // The DOM is up to date here, but its order may not have been read since it changed.
+  createEffect(shown, (next) => {
+    if (!sameFallback(fallback, next)) fallback = undefined
+    untrack(() => {
+      if (own.items) return
+      const before = registry.current()
+      if (refresh() === before) settled = next
     })
-    observer.observe(host, { childList: true, subtree: true })
-    return () => observer.disconnect()
   })
   // A keyboard move to an unmounted row scrolls it in; focus it once it renders.
   createEffect(
@@ -438,6 +539,7 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
     <Host
       ref={(node: HTMLElement) => {
         host = node
+        setRoot(node)
         setRef(() => own.ref, node)
       }}
       {...spread(rootPart(), { ...rest })}

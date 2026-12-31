@@ -241,3 +241,47 @@ test('renaming the controlled active item keeps scrolling on that item', async (
   expect(first.scrollIntoView).not.toHaveBeenCalled()
   expect(target.scrollIntoView).toHaveBeenCalledTimes(1)
 })
+
+test('data-driven items keep the given order for keys when rendered in another', async () => {
+  const run = vi.fn()
+  const data = [{ value: 'one' }, { value: 'two' }, { value: 'three' }]
+  const view = render(() => (
+    <Command items={data} onSelect={run}>
+      <Command.Input />
+      <Command.List>
+        <Command.Item value="three">three</Command.Item>
+        <Command.Item value="two">two</Command.Item>
+        <Command.Item value="one">one</Command.Item>
+      </Command.List>
+    </Command>
+  ))
+  await settle()
+  const input = view.getByRole('combobox')
+  press(input, 'End')
+  press(input, 'Enter')
+  press(input, 'Home')
+  press(input, 'Enter')
+  expect(run.mock.calls.map(([value]) => value)).toEqual(['three', 'one'])
+})
+
+test('a key canceled by the input handler moves nothing after a reorder', async () => {
+  const [values, setValues] = createSignal(['a', 'b', 'c'])
+  const run = vi.fn()
+  const change = vi.fn()
+  const view = render(() => (
+    <Command onSelect={run} onActiveChange={change}>
+      <Command.Input onKeyDown={(event) => event.preventDefault()} />
+      <Command.List>
+        <For each={values()}>{(value) => <Command.Item value={value}>{value}</Command.Item>}</For>
+      </Command.List>
+    </Command>
+  ))
+  await settle()
+  setValues(['c', 'b', 'a'])
+  flush()
+  const input = view.getByRole('combobox')
+  press(input, 'Home')
+  press(input, 'Enter')
+  expect(change).not.toHaveBeenCalled()
+  expect(run).not.toHaveBeenCalled()
+})

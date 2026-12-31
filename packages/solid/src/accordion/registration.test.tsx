@@ -20,10 +20,8 @@ afterEach(() => {
 
 const trigger = (name: string) =>
   [...document.querySelectorAll('button')].find((node) => node.textContent === name)!
-const down = (name: string, settle: () => void = flush) => {
+const down = (name: string) => {
   trigger(name).focus()
-  // The focus report must land first, or the key moves from the previous active item.
-  settle()
   trigger(name).dispatchEvent(
     new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
   )
@@ -130,7 +128,7 @@ test('hydrates server items in place, then updates, removes and restores one', a
   const dispose = client.hydrate(() => client.Page({ controls }), host)
   const moves = (target: string) => {
     client.flush()
-    down('first', client.flush)
+    down('first')
     client.flush()
     expect(trigger(target)).toHaveFocus()
   }

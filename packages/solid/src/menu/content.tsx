@@ -178,6 +178,7 @@ export function MenuPositioner(props: MenuPositionerProps): JSX.Element {
         onSettled(() =>
           untrack(() => {
             if (!positioning.state().positioned || !context.open()) return
+            context.refresh()
             const target = context.initial()
             target?.focus({ preventScroll: true })
             if (target && target.ownerDocument.activeElement === target)
@@ -230,6 +231,8 @@ export function MenuPositioner(props: MenuPositionerProps): JSX.Element {
       // Reconcile native hosting after DOM updates, using the latest parent layer.
       onSettled(() =>
         untrack(() => {
+          // Items can move while the menu is closed, and a controlled owner opens it without a request.
+          if (context.open()) context.refresh()
           const value = hosting()
           if (!value.present || !value.element?.isConnected) {
             controller?.dispose()

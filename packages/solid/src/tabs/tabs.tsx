@@ -6,6 +6,7 @@ import { tabs } from '@xenon-ui/core'
 import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import {
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
@@ -20,6 +21,8 @@ import type { Association } from '../field/server-associations'
 import { TabsContext } from './context'
 import type { TabEntry, TabsContextValue } from './context'
 import { TabsList, TabsPanel, TabsTab } from './parts'
+import { createOrderObserver } from '../internal/order-observer'
+import { createOrderedRegistry } from '../internal/ordered-registry'
 import { spread } from '../spread'
 
 /** Library-owned selection and navigation policy for a Tabs root. */
@@ -55,13 +58,21 @@ export type TabsProps<T extends ValidComponent = 'div'> = Omit<
 const TAB_SELECTION = ['tabindex', 'aria-selected', 'data-state', 'data-selected'] as const
 const PANEL_SELECTION = ['tabindex', 'hidden', 'data-state', 'data-selected'] as const
 
-/** Sorts entries with known hosts by DOM position; missing hosts compare equally. */
-function byDomOrder(a: TabEntry, b: TabEntry): number {
-  if (!a.el || !b.el) return 0
-  const relation = a.el.compareDocumentPosition(b.el)
-  if (relation & Node.DOCUMENT_POSITION_FOLLOWING) return -1
-  if (relation & Node.DOCUMENT_POSITION_PRECEDING) return 1
-  return 0
+/** Tab shown for a selection that is unset or names no tab. */
+interface Fallback {
+  selection: string | undefined
+  entry: TabEntry
+  /** Value at the time, since a renamed entry keeps its identity. */
+  value: string
+}
+const sameFallback = (a: Fallback | undefined, b: Fallback | undefined) =>
+  a?.entry === b?.entry && a?.value === b?.value && a?.selection === b?.selection
+
+/** Indexes entries by value, retaining the first match. */
+function byFirstValue(entries: readonly TabEntry[]): ReadonlyMap<string, TabEntry> {
+  const index = new Map<string, TabEntry>()
+  for (const entry of entries) if (!index.has(entry.value)) index.set(entry.value, entry)
+  return index
 }
 
 /**
@@ -70,8 +81,10 @@ function byDomOrder(a: TabEntry, b: TabEntry): number {
  * @remarks
  * Controlled mode is checked whenever value is read. Navigation schedules DOM
  * focus after settling; leaving the list clears the focused value so the selected
- * tab regains the tab stop. Ambient direction is sampled after settling without
- * observing later ancestor changes. Author root attributes override core hooks.
+ * tab regains the tab stop. Moving mounted tabs changes neither the selected tab nor
+ * the focused one, and keys follow the new order at once. Ambient direction is sampled
+ * after settling without observing later ancestor changes. Author root attributes
+ * override core hooks.
  * Server reads rebuild from registrations collected so far, and the root resolves
  * the selection once its own children have registered. Tabs that stream later keep
  * that selection, so served markup never selects two. Generated tab/panel
@@ -96,8 +109,8 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     'children'
   )
 
-  // Keyed tab disposal unregisters while its parent computation is running.
-  const [entries, setEntries] = createSignal<TabEntry[]>([], { ownedWrite: true })
+  const registry = createOrderedRegistry<TabEntry>((entry) => entry.el)
+  const [root, setRoot] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true })
   const [focused, setFocused] = createSignal<string>()
   const [internal, setInternal] = createSignal(untrack(() => own.defaultValue))
   const [ambient, setAmbient] = createSignal<CompositeDirection>('ltr')
@@ -136,42 +149,60 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   let served: string | undefined
   const current = () => served ?? own.value ?? internal()
 
-  let registered: TabEntry[] = []
   // Until a first tab hydrates, keep showing the panel the server chose without any tab.
   let awaitingTabs = isHydrating()
   const items = createMemo(() => {
-    const values = entries().map((entry) => entry.value)
+    const values = registry.entries().map((entry) => entry.value)
     const selected = current()
     return !values.length && awaitingTabs && selected !== undefined ? [selected] : values
   })
   // Every panel looks up its tab ID. Index once per published list, retaining the first match.
-  const byValue = createMemo(() => {
-    const index = new Map<string, TabEntry>()
-    for (const entry of entries()) if (!index.has(entry.value)) index.set(entry.value, entry)
-    return index
-  })
+  const byValue = createMemo(() => byFirstValue(registry.entries()))
   const entryOf = (value: string) =>
-    isServer ? registered.find((entry) => entry.value === value) : byValue().get(value)
+    isServer ? registry.current().find((entry) => entry.value === value) : byValue().get(value)
+
+  /**
+   * Fallback kept across moves until another tab is shown or the selection changes. Only a
+   * move sets it, which also publishes the entries, so it needs no signal.
+   */
+  let fallback: Fallback | undefined
+  /** Fallback last resolved from an order known to match the DOM. Only this one is kept. */
+  let settled: Fallback | undefined
+  /** The selection for core, which otherwise falls back to whichever tab is now first. */
+  const selectionIn = (
+    list: readonly string[],
+    entryIn: (value: string) => TabEntry | undefined
+  ) => {
+    const selected = current()
+    if (!fallback || fallback.selection !== selected) return selected
+    if (selected !== undefined && entryIn(selected)) return selected
+    const { value } = fallback.entry
+    const enabled = (key: string) => !disabled() && !entryIn(key)?.disabled
+    // An enabled tab still outranks a disabled fallback.
+    const holds = value !== undefined && entryIn(value) && (enabled(value) || !list.some(enabled))
+    return holds ? value : selected
+  }
 
   /** Filters disabled entries only without an explicit selection, and includes that selection before its tab registers. */
   const serverItems = () => {
     const selected = current()
-    const values = registered
+    const values = registry
+      .current()
       .filter((entry) => selected !== undefined || !(disabled() || entry.disabled))
       .map((entry) => entry.value)
     if (selected !== undefined && !values.includes(selected)) values.push(selected)
     return values
   }
-  const build = (list: readonly string[]) =>
+  const build = (list: readonly string[], active = focused(), entryIn = entryOf) =>
     tabs<string>({
       items: list,
       ids: {
         tab: (value) => idFor('tab', value),
         panel: (value) => idFor('panel', value),
       },
-      value: current(),
-      active: focused(),
-      disabled: (value) => disabled() || (entryOf(value)?.disabled ?? false),
+      value: selectionIn(list, entryIn),
+      active,
+      disabled: (value) => disabled() || (entryIn(value)?.disabled ?? false),
       panelFocusable: (value) => focusable()[value] ?? false,
       orientation: orientation(),
       direction: direction(),
@@ -189,6 +220,52 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     })
   const result = createMemo(() => build(items()))
   const engine = () => (isServer ? build(serverItems()) : result())
+  /** Builds from entries that may not have been committed yet. */
+  const buildFrom = (entries: readonly TabEntry[], active = focused()) => {
+    const index = byFirstValue(entries)
+    return build(
+      entries.map((entry) => entry.value),
+      active,
+      (value) => index.get(value)
+    )
+  }
+  /** The fallback these entries resolve to; undefined when the selection names a tab. */
+  const fallbackIn = (
+    entries: readonly TabEntry[],
+    value: string | undefined
+  ): Fallback | undefined => {
+    const selection = current()
+    if (value === undefined || value === selection) return undefined
+    const entry = entries.find((tab) => tab.value === value)
+    return entry && { selection, entry, value }
+  }
+  /**
+   * Re-reads DOM order. A move keeps the selected tab and the tab stop that has focus. A
+   * fallback first resolved in the old order, such as after a removal, resolves again.
+   */
+  const refresh = () => {
+    const before = registry.current()
+    const next = registry.refresh()
+    if (next === before) return next
+    const { value, active } = buildFrom(before).state
+    const previous = fallbackIn(before, value)
+    fallback = sameFallback(previous, settled) ? previous : undefined
+    settled = fallbackIn(next, buildFrom(next).state.value)
+    const stop = before.find((entry) => entry.value === active)
+    if (focused() === undefined && stop?.el?.matches(':focus')) setFocused(active)
+    return next
+  }
+  /**
+   * Navigation for a key pressed on this tab. Moves, registrations and focus from the same
+   * event have not reached the committed result, so rebuild when it disagrees with them.
+   */
+  const navigationFrom = (value: string) => {
+    const next = refresh()
+    const committed = engine()
+    return next === registry.entries() && committed.state.active === value
+      ? committed
+      : buildFrom(next, value)
+  }
   const associations = isServer ? serverAssociations() : undefined
   let finished = false
   /** Swaps selection attributes for markers that finish resolves against the served selection. */
@@ -215,31 +292,28 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     const reference = part === 'tab' ? 'aria-labelledby' : 'aria-controls'
     associations.replaceGeneratedId(reference, generatedId(part, value), () => id)
   }
-  /** Replaces the registry, which is a plain array on the server. */
-  const publish = (next: TabEntry[]) => {
-    registered = next
-    if (!isServer) setEntries(next)
-  }
-  /** Sorts on addition and removes by identity; the root observer handles retained host moves. */
   const register: TabsContextValue['register'] = (entry, snapshot) => {
     Object.assign(entry, snapshot)
     entry.registered = true
     awaitingTabs = false
     if (entry.id !== undefined) claimServerId('tab', entry.value, entry.id)
-    publish([...registered, entry].sort(byDomOrder))
+    const record = registry.register(entry)
     return {
       update(next) {
-        Object.assign(entry, next)
-        publish([...registered])
+        if (fallback?.entry === entry && next.value !== entry.value) fallback = undefined
+        record.update(Object.assign(entry, next))
       },
-      dispose: () => publish(registered.filter((other) => other !== entry)),
+      dispose() {
+        if (fallback?.entry === entry) fallback = undefined
+        record.dispose()
+      },
     }
   }
 
   const context: TabsContextValue = {
     register,
     published(entry) {
-      if (!isServer) entries()
+      if (!isServer) registry.entries()
       return entry.registered ? entry : undefined
     },
     claimPanelId(value, id) {
@@ -249,7 +323,20 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     probePanel: (value, next) =>
       setFocusable((prev) => (prev[value] === next ? prev : { ...prev, [value]: next })),
     listPart: () => engine().parts.list,
-    tabPart: (value, element) => deferred((parts) => parts.tab(value), TAB_SELECTION, element),
+    tabPart: (value, element) => {
+      const part = deferred((parts) => parts.tab(value), TAB_SELECTION, element)
+      return {
+        ...part,
+        on: {
+          ...part.on,
+          keydown(event: KeyboardEvent) {
+            navigationFrom(value)
+              .parts.tab(value)
+              .on.keydown?.(event as never)
+          },
+        },
+      }
+    },
     panelPart: (value, element) =>
       deferred((parts) => parts.panel(value), PANEL_SELECTION, element),
     orientation,
@@ -271,6 +358,7 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   let el: HTMLElement | undefined
   const ref = (node: HTMLElement) => {
     el = node
+    setRoot(node)
     setRef(() => own.ref, node)
   }
 
@@ -279,14 +367,19 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     const nearest = el.closest('[dir]')
     const value = nearest?.getAttribute('dir') ?? el.ownerDocument.dir
     setAmbient(value === 'rtl' ? 'rtl' : 'ltr')
-    const observer = new MutationObserver(() => {
-      const ordered = [...registered].sort(byDomOrder)
-      if (ordered.some((entry, index) => entry !== registered[index])) {
-        publish(ordered)
-      }
+  })
+  createOrderObserver(root, refresh)
+  const shown = createMemo(
+    () => (isServer ? undefined : fallbackIn(registry.entries(), result().state.value)),
+    { equals: sameFallback }
+  )
+  // The DOM is up to date here, but its order may not have been read since it changed.
+  createEffect(shown, (next) => {
+    if (!sameFallback(fallback, next)) fallback = undefined
+    untrack(() => {
+      const before = registry.current()
+      if (refresh() === before) settled = next
     })
-    observer.observe(el, { childList: true, subtree: true })
-    return () => observer.disconnect()
   })
 
   const Host = dynamic(() => (own.as ?? 'div') as ValidComponent)
@@ -297,8 +390,8 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   )
   // A selection without a tab falls back as it does in the client. With no tabs at all,
   // they may still be streaming, so the selection stands.
-  if (isServer && registered.length) {
-    const values = registered.map((entry) => entry.value)
+  if (isServer && registry.current().length) {
+    const values = registry.current().map((entry) => entry.value)
     served = untrack(() => build(values).state.value)
   }
   finished = true

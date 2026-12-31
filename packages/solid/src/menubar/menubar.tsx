@@ -9,6 +9,7 @@ import {
   createUniqueId,
   omit,
   onCleanup,
+  onSettled,
   untrack,
   useContext,
 } from 'solid-js'
@@ -19,7 +20,10 @@ import { MenuContent } from '../menu/content'
 import type { MenuContentProps } from '../menu/content'
 import { MenuContext, useMenu } from '../menu/context'
 import type { MenuContextValue, MenuTriggerEntry } from '../menu/context'
+import { createOrderObserver } from '../internal/order-observer'
+import { createOrderedRegistry } from '../internal/ordered-registry'
 import { createRegistration } from '../internal/registration'
+import type { Registration } from '../internal/registration'
 import { spread } from '../spread'
 
 /**
@@ -35,6 +39,8 @@ interface BarContext {
   value(): string | undefined
   /** Adds a menu once its trigger renders. Cleanup does nothing after another trigger took over the menu. */
   register(entry: Entry, trigger: MenuTriggerEntry): () => void
+  /** Places triggers registered since the last call, once their hosts are in the document. */
+  place(): void
   activate(entry: Entry | undefined, edge?: 'first' | 'last' | 'content'): void
   change(value: string | undefined): void
   /** Whether a menu is closing because another one was requested. */
@@ -80,9 +86,11 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
     untrack(() => props.defaultValue ?? null),
     { ownedWrite: true }
   )
-  let registered: Entry[] = []
-  const [entrySignal, setEntries] = createSignal<Entry[]>([], { ownedWrite: true })
-  const entries = () => (isServer ? registered : entrySignal())
+  const [root, setRoot] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true })
+  const menus = createOrderedRegistry<Entry>((entry) => entry.trigger?.element)
+  const registrations = new Map<Entry, Registration<Entry>>()
+  let unplaced = false
+  createOrderObserver(root, menus.refresh)
   // Popup disposal can synchronously restore native focus during reconciliation.
   const [active, setActive] = createSignal<Entry | undefined>(undefined, { ownedWrite: true })
   const value = () => {
@@ -100,7 +108,7 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
   }
   let switching = false
   function activate(entry: Entry | undefined, edge: 'first' | 'last' | 'content' = 'first') {
-    const previous = entries().find((item) => item.value() === value())
+    const previous = menus.current().find((item) => item.value() === value())
     if (previous && previous !== entry) {
       previous.menu.resetChildren()
       if (!entry) {
@@ -126,11 +134,11 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
     focus(entry)
     if (opened) activate(entry)
   }
-  const compute = () =>
+  const build = (items: readonly Entry[]) =>
     menubar({
-      items: entries(),
+      items,
       active: active(),
-      value: entries().find((entry) => entry.value() === value()),
+      value: items.find((entry) => entry.value() === value()),
       disabled: (entry: Entry) => !entry.trigger || entry.trigger.disabled(),
       textValue: (entry: Entry) => entry.trigger?.element?.textContent ?? '',
       orientation: props.orientation,
@@ -139,6 +147,14 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
       onActiveChange: navigate,
       onValueChange: activate,
     })
+  /** Navigates from the order at the key press, which the published engine can lag behind. */
+  const keydown = (entry: Entry, event: KeyboardEvent) =>
+    untrack(() =>
+      build(menus.refresh())
+        .parts.trigger(entry)
+        .on.keydown?.(event as never)
+    )
+  const compute = () => build(menus.entries())
   const memo = createMemo(compute)
   const engine = isServer ? compute : memo
   const bar: BarContext = {
@@ -146,45 +162,51 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
     change,
     switching: () => switching,
     siblings: (entry) =>
-      entries().flatMap((item) =>
-        item !== entry && item.trigger?.element && !item.trigger.disabled()
-          ? [item.trigger.element]
-          : []
-      ),
+      menus
+        .entries()
+        .flatMap((item) =>
+          item !== entry && item.trigger?.element && !item.trigger.disabled()
+            ? [item.trigger.element]
+            : []
+        ),
     activate,
     engine,
     focus,
     dir: () => props.dir ?? 'ltr',
     register(entry, trigger) {
       entry.trigger = trigger
-      // A new array also makes the engine read a replacement trigger.
-      registered = registered.includes(entry) ? [...registered] : [...registered, entry]
-      if (!isServer) setEntries(registered)
+      unplaced = true
+      const registration = registrations.get(entry)
+      // Updating also makes the engine read a replacement trigger.
+      if (registration) registration.update(entry)
+      else registrations.set(entry, menus.register(entry))
       return () => {
         if (entry.trigger !== trigger) return
-        registered = registered.filter((item) => item !== entry)
+        registrations.get(entry)?.dispose()
+        registrations.delete(entry)
         if (isServer) return
-        setEntries(registered)
         // Removing an uncontrolled open menu ends the session. Otherwise the
         // next arrow movement treats its stale identity as an open popup.
         // A replacement registered under the same value keeps it.
         untrack(() => {
           const closing = entry.value()
           if (props.value !== undefined || internal() !== closing) return
-          if (!registered.some((item) => item.value() === closing)) setInternal(null)
+          if (!menus.current().some((item) => item.value() === closing)) setInternal(null)
         })
       }
     },
-    move(entry, event) {
-      engine()
-        .parts.trigger(entry)
-        .on.keydown?.(event as never)
+    place() {
+      if (!unplaced) return
+      unplaced = false
+      menus.refresh()
     },
+    move: keydown,
   }
   const rest = omit(
     props as Record<string, unknown>,
     'as',
     'children',
+    'ref',
     'value',
     'defaultValue',
     'onValueChange',
@@ -193,7 +215,17 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
   )
   const children = createMemo(() => <BarContext value={bar}>{own.children}</BarContext>)
   const Host = dynamic(() => own.as ?? 'div')
-  return <Host {...spread(engine().parts.root, { ...rest })}>{children()}</Host>
+  return (
+    <Host
+      {...spread(engine().parts.root, { ...rest })}
+      ref={(element: HTMLElement) => {
+        setRoot(element)
+        setRef(() => own.ref, element)
+      }}
+    >
+      {children()}
+    </Host>
+  )
 }
 /** One top-level menu's identity and shared Menu settings. */
 export interface MenubarMenuProps extends Omit<MenuProps, 'open' | 'defaultOpen' | 'children'> {
@@ -281,6 +313,7 @@ export function MenubarTrigger<T extends ValidComponent = 'button'>(
   // Registering while rendering gives the first render its tab stop and SSR its associations.
   onCleanup(entry.menu.registerTrigger(trigger))
   onCleanup(bar.register(entry, trigger))
+  onSettled(() => bar.place())
   const publish = (next: { id: string; disabled: boolean }) => {
     if (isServer) return
     setPublishedId(next.id)
@@ -308,6 +341,9 @@ export function MenubarTrigger<T extends ValidComponent = 'button'>(
       },
       on: {
         ...shared.on,
+        keydown(event: KeyboardEvent) {
+          bar.move(entry, event)
+        },
         focus() {
           bar.focus(entry)
         },

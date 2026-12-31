@@ -22,7 +22,7 @@ export interface ToggleGroupEntry extends ToggleGroupSnapshot {
 
 /** Registration and reactive part access provided to group items. */
 export interface ToggleGroupContextValue {
-  /** Adds an item in DOM order. Updates keep its identity and position, and disposal removes that identity. The server stores nothing. */
+  /** Adds an item in DOM order. Updates keep its identity and position, and disposal removes that identity. Server output never reads the entries. */
   register: (
     entry: ToggleGroupEntry,
     snapshot: ToggleGroupSnapshot

@@ -18,6 +18,7 @@ import type { MenuContextValue, MenuEntry, MenuTriggerEntry } from './context'
 import { attachOverlayHandle, createOverlayHandle } from '../internal/overlay-handle'
 import type { OverlayHandle } from '../internal/overlay-handle'
 import { renderChildren } from '../internal/render-children'
+import { createOrderedRegistry } from '../internal/ordered-registry'
 import { createTypeaheadBuffer } from '../internal/typeahead-buffer'
 import type { LayerHandle } from '@xenon-ui/dom'
 import type { PositioningAnchor } from '../positioning'
@@ -124,7 +125,7 @@ export function createMenu<Payload>(
   const [content, setContent] = createSignal<HTMLElement | undefined>(undefined, {
     ownedWrite: true,
   })
-  const [entries, setEntries] = createSignal<MenuEntry[]>([], { ownedWrite: true })
+  const items = createOrderedRegistry<MenuEntry>((entry) => entry.el)
   const [active, setActive] = createSignal<MenuEntry>()
   const typeahead = createTypeaheadBuffer()
   const [restore, setRestore] = createSignal(true)
@@ -143,7 +144,6 @@ export function createMenu<Payload>(
     return contentRead()
   }
   const associations = isServer ? serverAssociations() : undefined
-  let registered: MenuEntry[] = []
   /** Requested opening edge, retained for the content focus scope's initial target. */
   let edge: 'first' | 'last' | 'content' = 'first'
   let hoverTimer: ReturnType<typeof setTimeout> | undefined
@@ -163,7 +163,7 @@ export function createMenu<Payload>(
         if (edge === 'content') {
           focus()
           content()?.focus({ preventScroll: true })
-        } else focus(edge === 'first' ? entries()[0] : entries().at(-1))
+        } else focus(items.refresh().at(edge === 'first' ? 0 : -1))
         return
       }
     } else {
@@ -200,11 +200,11 @@ export function createMenu<Payload>(
   })
   const life = createPresence({ open, forceMount: () => props.forceMount ?? false })
   /** Builds core navigation and typeahead, renewing the buffer timeout on each search request. */
-  const compute = () => {
-    const result = menu({
+  const build = (ordered: readonly MenuEntry[], origin = active()) =>
+    menu({
       open: open(),
-      items: entries(),
-      active: active(),
+      items: ordered,
+      active: origin,
       loop: props.loop,
       ids: { trigger: triggerId(), content: contentId() },
       disabled: (entry: MenuEntry) => entry.disabled(),
@@ -214,8 +214,11 @@ export function createMenu<Payload>(
       onOpenChange: change,
       onSearchChange: typeahead.update,
     })
-    if (edge !== 'content') return result
+  /** Navigate from the event target even if the old first item was focused only by default. */
+  const compute = () => {
+    const result = build(items.entries())
     const item = result.parts.item
+    const onContent = edge === 'content'
     return {
       ...result,
       parts: {
@@ -224,10 +227,18 @@ export function createMenu<Payload>(
           const part = item(entry)
           return {
             ...part,
-            attrs: {
-              ...part.attrs,
-              'data-highlighted': active() === entry ? '' : undefined,
-              tabindex: -1,
+            attrs: onContent
+              ? {
+                  ...part.attrs,
+                  'data-highlighted': active() === entry ? '' : undefined,
+                  tabindex: -1,
+                }
+              : part.attrs,
+            on: {
+              ...part.on,
+              keydown(event: Parameters<NonNullable<typeof part.on.keydown>>[0]) {
+                untrack(() => build(items.refresh(), entry).parts.item(entry).on.keydown?.(event))
+              },
             },
           }
         },
@@ -322,10 +333,12 @@ export function createMenu<Payload>(
       parent?.closeAll(shouldRestore)
     },
     focus,
-    initial: () =>
-      edge === 'content'
-        ? content()
-        : ((edge === 'last' ? entries().at(-1) : entries()[0])?.el ?? content()),
+    initial() {
+      if (edge === 'content') return content()
+      // Tracks later registrations, while current() has an order refreshed in this same flush.
+      items.entries()
+      return items.current().at(edge === 'last' ? -1 : 0)?.el ?? content()
+    },
     setContent(el) {
       life.ref(el)
       setContent(el)
@@ -353,15 +366,9 @@ export function createMenu<Payload>(
         }
       }
     },
-    register(entry) {
-      registered = [...registered, entry].sort((a, b) =>
-        a.el && b.el ? (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1) : 0
-      )
-      setEntries(registered)
-      return () => {
-        registered = registered.filter((item) => item !== entry)
-        setEntries(registered)
-      }
+    register: (entry) => items.register(entry).dispose,
+    refresh() {
+      items.refresh()
     },
     enter() {
       clearTimeout(hoverTimer)

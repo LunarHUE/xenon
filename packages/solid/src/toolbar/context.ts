@@ -17,7 +17,7 @@ export interface ToolbarEntry extends ToolbarSnapshot {
 
 /** Shared navigation registry and inherited policy for toolbar descendants. */
 export interface ToolbarContextValue {
-  /** Adds an entry and sorts current entries by DOM order. Updates keep its identity and position, and disposal removes that identity. The server stores nothing. */
+  /** Adds an entry in DOM order. Updates keep its identity and position, and disposal removes that identity. Server output never reads the entries. */
   register: (entry: ToolbarEntry, snapshot: ToolbarSnapshot) => Registration<ToolbarSnapshot>
   /** Current tab index and composite key/focus handlers; excluded items get -1, and server or empty-registry output makes every other item tabbable. Pass the item's own current state, which it knows before registering. */
   part: (entry: ToolbarEntry, snapshot: ToolbarSnapshot) => AnyPart

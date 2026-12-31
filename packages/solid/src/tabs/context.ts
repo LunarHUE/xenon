@@ -24,7 +24,7 @@ export interface TabEntry extends TabSnapshot {
 
 /** Shared registries, ID overrides, and reactive core parts for Tabs descendants. */
 export interface TabsContextValue {
-  /** Adds an entry and sorts known hosts by DOM order. Updates keep its identity and position, and disposal removes that identity. Server registration uses a plain array. */
+  /** Adds an entry in DOM order, or render order on the server. Updates keep its identity and position, and disposal removes that identity. */
   register: (entry: TabEntry, snapshot: TabSnapshot) => Registration<TabSnapshot>
   /** Reads a tab's published state, tracking the registry; undefined until it registers. */
   published: (entry: TabEntry) => TabSnapshot | undefined

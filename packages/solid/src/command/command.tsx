@@ -21,6 +21,8 @@ import type { Accessor } from 'solid-js'
 import { serverAssociations } from '../field/server-associations'
 import type { Association } from '../field/server-associations'
 import { booleanAttribute, setRef } from '../internal/host'
+import { createOrderObserver } from '../internal/order-observer'
+import { createOrderedRegistry } from '../internal/ordered-registry'
 import { createRegistration } from '../internal/registration'
 import type { Registration } from '../internal/registration'
 import { escapeClosesTooltip } from '../internal/tooltip-escape'
@@ -100,9 +102,9 @@ interface ItemHost {
   el?: HTMLElement
   onSelect(value: string, event: CommandSelectEvent): void
 }
-/** One mounted Command.Item. The entry keeps its identity while its snapshot changes. */
+/** One mounted Command.Item. */
 interface Entry {
-  snapshot: ItemSnapshot
+  readonly snapshot: ItemSnapshot
   readonly host: ItemHost
 }
 
@@ -145,6 +147,8 @@ type Parts = ReturnType<typeof command>['parts']
 interface Internal extends CommandContextValue {
   base: string
   engine: Accessor<ReturnType<typeof command>>
+  /** The palette to handle an input's key press with, in the current DOM order. */
+  engineForKey(event: KeyboardEvent): ReturnType<typeof command>
   /**
    * Read a part whose named attributes depend on the items. Server markup serializes
    * before later items register, so there those attributes wait for the whole palette.
@@ -193,8 +197,8 @@ export function useCommand(): CommandContextValue {
   return useInternal('useCommand')
 }
 
-const order = (a: Entry, b: Entry) =>
-  a.host.el && b.host.el ? (a.host.el.compareDocumentPosition(b.host.el) & 4 ? -1 : 1) : 0
+/** Keys whose target depends on where the items are. */
+const orderKeys: readonly string[] = ['ArrowDown', 'ArrowUp', 'Home', 'End']
 
 /** Default live-region text. */
 const results = (count: number) =>
@@ -249,7 +253,7 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
   const [internalPages, setInternalPages] = createSignal<readonly string[]>(
     untrack(() => own.defaultPages ?? [])
   )
-  const [entries, setEntries] = createSignal<Entry[]>([], { ownedWrite: true })
+  const registry = createOrderedRegistry<Entry>((entry) => entry.host.el)
   const [clientLoading, setClientLoading] = createSignal(0, { ownedWrite: true })
   const [root, setRoot] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true })
   const [clientVirtual, setClientVirtual] = createSignal<VirtualBinding | undefined>(undefined, {
@@ -263,7 +267,6 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
     if (isServer) serverLoading += change
     else setClientLoading((count) => count + change)
   }
-  let registered: Entry[] = []
   const query = () => own.query ?? internalQuery()
   const pages = () => own.pages ?? internalPages()
   const setQuery = (next: string) => {
@@ -283,13 +286,13 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
     setActive(undefined)
   }
   const fromChildren = () => own.items === undefined
-  const compute = () =>
+  const requestedActive = () => own.activeValue ?? internalActive()
+  const compute = (entries = registry.entries, activeValue = requestedActive) =>
     command({
-      items:
-        own.items ?? (isServer ? registered : entries()).map((entry) => ({ ...entry.snapshot })),
+      items: own.items ?? entries().map((entry) => ({ ...entry.snapshot })),
       id: base,
       query: query(),
-      activeValue: own.activeValue ?? internalActive(),
+      activeValue: activeValue(),
       shouldFilter: own.shouldFilter,
       filter: own.filter,
       sort: fromChildren() ? false : own.sort,
@@ -299,10 +302,45 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
       onSelect: (value) => select(value),
       onPopPage: () => popPage(),
     })
-  const memo = createMemo(compute)
+  const memo = createMemo(() => compute())
   // Server memos never update, so the memo there holds the state before any item registered.
   let snapshot: ReturnType<typeof command> | undefined
   const engine = () => (isServer && fromChildren() ? (snapshot ??= compute()) : memo())
+  /**
+   * The palette a key press acts on. Its order can be newer than the rendered one, because
+   * the observer reports moved items only after the current task.
+   */
+  const engineForKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.altKey) return untrack(engine)
+    if (!untrack(fromChildren)) return untrack(engine)
+    if (event.key !== 'Enter' && !orderKeys.includes(event.key)) return untrack(engine)
+    if (
+      (event.key === 'Home' || event.key === 'End') &&
+      (event.ctrlKey || event.metaKey || event.shiftKey)
+    )
+      return untrack(engine)
+    // Apply a highlight or a list change made earlier in this task.
+    flush()
+    const rendered = untrack(engine)
+    // Enter runs the item shown as highlighted, wherever it is now.
+    if (event.key === 'Enter') return rendered
+    const latest = registry.refresh()
+    if (latest === untrack(registry.entries)) return rendered
+    // A highlight that fell back to the first item would jump to the new first item.
+    const shown = rendered.state.activeValue
+    const requested = untrack(requestedActive)
+    if (requested !== shown && untrack(() => own.activeValue) === undefined)
+      setInternalActive(shown)
+    // Home and End compare their target with the requested value, so that landing on a
+    // fallback still reports it. The arrows start from the item the user sees.
+    const from = event.key === 'Home' || event.key === 'End' ? requested : shown
+    return untrack(() =>
+      compute(
+        () => latest,
+        () => from
+      )
+    )
+  }
   const associations = isServer ? serverAssociations() : undefined
   const popPage = () => {
     const current = untrack(pages)
@@ -310,7 +348,7 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
   }
   /** Run an item's handler, then let Command.Dialog close unless it was canceled. */
   const select = (value: string) => {
-    const entry = registered.find((candidate) => candidate.snapshot.value === value)
+    const entry = registry.current().find((candidate) => candidate.snapshot.value === value)
     if (entry?.snapshot.disabled) return
     let prevented = false
     const event: CommandSelectEvent = {
@@ -374,6 +412,7 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
   const context: Internal = {
     base,
     engine,
+    engineForKey,
     part(read, ...names) {
       const part = read(memo().parts)
       if (!associations || !fromChildren()) return part
@@ -409,36 +448,18 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
       return () => changeLoading(-1)
     },
     register(initial, host) {
-      const entry: Entry = { snapshot: initial, host }
-      const publish = (next: Entry[]) => {
-        registered = next
-        if (isServer) snapshot = undefined
-        else setEntries(next)
-      }
-      publish(isServer ? [...registered, entry] : [...registered, entry].sort(order))
+      snapshot = undefined
+      const registration = registry.register({ snapshot: initial, host })
       return {
-        update(next) {
-          entry.snapshot = next
-          publish([...registered])
+        update: (next) => registration.update({ snapshot: next, host }),
+        dispose() {
+          snapshot = undefined
+          registration.dispose()
         },
-        dispose: () => publish(registered.filter((other) => other !== entry)),
       }
     },
   }
-  onSettled(() => {
-    const host = untrack(root)
-    if (!host) return
-    // Moved items keep their owners, so reorder registrations when the DOM changes.
-    const observer = new MutationObserver(() => {
-      const sorted = [...registered].sort(order)
-      if (sorted.some((entry, index) => entry !== registered[index])) {
-        registered = sorted
-        setEntries(registered)
-      }
-    })
-    observer.observe(host, { childList: true, subtree: true })
-    return () => observer.disconnect()
-  })
+  createOrderObserver(() => (fromChildren() ? root() : undefined), registry.refresh)
   const content = createMemo(() => (
     <Context value={context}>
       {own.children}
@@ -516,7 +537,8 @@ export function CommandInput(props: CommandInputProps): JSX.Element {
       on: {
         ...core.on,
         keydown(event) {
-          if (!escapeClosesTooltip(event)) core.on.keydown?.(event)
+          if (escapeClosesTooltip(event)) return
+          context.engineForKey(event).parts.input.on.keydown?.(event)
         },
         input(event) {
           context.setQuery(event.currentTarget.value)
