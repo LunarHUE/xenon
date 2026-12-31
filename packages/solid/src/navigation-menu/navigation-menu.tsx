@@ -20,6 +20,7 @@ import {
 } from 'solid-js'
 import { spread } from '../spread'
 import { serverAssociations } from '../field/server-associations'
+import { createRegistration } from '../internal/registration'
 import { createPositioner } from '../positioning/positioning'
 import type { Positioner, PositionerOptions } from '../positioning/positioning'
 import { OverlayPortal } from '../internal/overlay-portal'
@@ -64,8 +65,17 @@ export type NavigationMenuProps<T extends ValidComponent = 'nav'> = Omit<
     /** Delay after leaving a trigger or panel, defaulting to 150 milliseconds. */
     closeDelay?: number
   }
+/**
+ * A trigger the root looks up from its own computations. The accessors return published
+ * snapshots, never props, because the root can rerun before a removed item is disposed.
+ */
 interface Entry {
   disabled(): boolean
+  value(): string
+  element?: HTMLElement
+}
+/** A mounted panel. Its value is a published snapshot, like that of {@link Entry}. */
+interface Panel {
   value(): string
   element?: HTMLElement
 }
@@ -81,7 +91,10 @@ interface Context {
   register(entry: Entry): () => void
   trigger(): HTMLElement | undefined
   panel(value?: string | null): HTMLElement | undefined
-  setPanel(value: string, el: HTMLElement): void
+  /** Adds a panel and returns removal of that panel only. */
+  registerPanel(panel: Panel): () => void
+  /** Records a panel's host, which changes with `as`. */
+  setPanel(panel: Panel, el: HTMLElement): void
   root(): HTMLElement | undefined
   enter(value?: string): void
   leave(): void
@@ -124,7 +137,7 @@ export function NavigationMenuRoot<T extends ValidComponent = 'nav'>(
   const [version, setVersion] = createSignal(0, { ownedWrite: true })
   const [ambient, setAmbient] = createSignal<'ltr' | 'rtl'>('ltr', { ownedWrite: true })
   const entries: Entry[] = []
-  const panels = new Map<string, HTMLElement>()
+  let panels: Panel[] = []
   const ids = new Map<string, string>()
   const base = createUniqueId()
   const before = new Set<() => void>()
@@ -190,10 +203,17 @@ export function NavigationMenuRoot<T extends ValidComponent = 'nav'>(
     },
     panel(item = value()) {
       version()
-      return item === null ? undefined : panels.get(item)
+      return panels.filter((panel) => panel.value() === item).at(-1)?.element
     },
-    setPanel(item, element) {
-      panels.set(item, element)
+    registerPanel(panel) {
+      panels.push(panel)
+      return () => {
+        panels = panels.filter((other) => other !== panel)
+        if (!isServer) setVersion((v) => v + 1)
+      }
+    },
+    setPanel(panel, element) {
+      panel.element = element
       if (!isServer) setVersion((v) => v + 1)
     },
     enter(item) {
@@ -347,9 +367,24 @@ export function NavigationMenuTrigger<T extends ValidComponent = 'button'>(
   const item = useContext(ItemContext)
   if (!item) throw new Error('NavigationMenu.Trigger must be rendered inside NavigationMenu.Item')
   const own = props as HostProps<'button'>
-  const entry: Entry = { value: item, disabled: () => booleanAttribute(own.disabled) }
   if (own.id) context.claim('trigger', item(), own.id)
+  const [value, setValue] = createSignal(untrack(item))
+  const [disabled, setDisabled] = createSignal(untrack(() => booleanAttribute(own.disabled)))
+  const entry: Entry = { value, disabled }
+  // Registering while rendering gives an initially open popup its anchor.
   onCleanup(context.register(entry))
+  const publish = (next: { value: string; disabled: boolean }) => {
+    if (isServer) return
+    setValue(next.value)
+    setDisabled(next.disabled)
+  }
+  createRegistration(
+    () => ({ value: item(), disabled: booleanAttribute(own.disabled) }),
+    (first) => {
+      publish(first)
+      return { update: publish, dispose() {} }
+    }
+  )
   const rest = omit(props as Record<string, unknown>, 'as', 'ref', 'children')
   const part = () => {
     const original = context.result().parts.trigger(item(), booleanAttribute(own.disabled))
@@ -460,9 +495,20 @@ export function NavigationMenuContent<T extends ValidComponent = 'div'>(
   const inherited = useContext(ItemContext)
   const own = props as NavigationMenuContentProps<'div'>
   const item = () => own.value ?? inherited?.()
-  if (item() === undefined)
+  const initial = untrack(item)
+  if (initial === undefined)
     throw new Error('NavigationMenu.Content requires value or NavigationMenu.Item')
-  if (own.id) context.claim('content', item()!, own.id)
+  if (own.id) context.claim('content', initial, own.id)
+  const [value, setValue] = createSignal(initial)
+  const panel: Panel = { value }
+  onCleanup(context.registerPanel(panel))
+  createRegistration(
+    () => item()!,
+    (first) => {
+      if (!isServer) setValue(first)
+      return { update: setValue, dispose() {} }
+    }
+  )
   const rest = omit(props as Record<string, unknown>, 'as', 'children', 'ref', 'value')
   const keydown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
@@ -514,7 +560,7 @@ export function NavigationMenuContent<T extends ValidComponent = 'div'>(
   return (
     <Host
       ref={(el: HTMLElement) => {
-        context.setPanel(item()!, el)
+        context.setPanel(panel, el)
         setRef(() => own.ref, el)
       }}
       {...spread(
