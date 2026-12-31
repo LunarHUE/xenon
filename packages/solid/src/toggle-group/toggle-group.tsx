@@ -13,7 +13,7 @@ import { ToggleGroupContext, useToggleGroup } from './context'
 import type { ToggleGroupContextValue, ToggleGroupEntry, ToggleGroupSnapshot } from './context'
 import { gate } from '../internal/gate'
 import { spread } from '../spread'
-import { byDomOrder, reordered } from '../internal/dom-order'
+import { createOrderedRegistry } from '../internal/ordered-registry'
 import { createRegistration } from '../internal/registration'
 import { toolbarHost } from '../internal/toolbar-host'
 
@@ -133,8 +133,9 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
     'children'
   )
 
-  // Keyed children unregister while Solid disposes an owned computation.
-  const [entries, setEntries] = createSignal<ToggleGroupEntry[]>([], { ownedWrite: true })
+  const registry = createOrderedRegistry<ToggleGroupEntry>((entry) => entry.el)
+  // Server markup must not depend on which items have registered so far, so it sees none.
+  const entries = (): readonly ToggleGroupEntry[] => (isServer ? [] : registry.entries())
   const [active, setActive] = createSignal<string>()
   // Signal reads stay at their committed value until the batch flushes; this mirror
   // sees writes made earlier in the same event, such as focus from an author handler.
@@ -153,7 +154,7 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
   const current = () => own.value ?? internal()
 
   /** Resolves the first entry with this current value; callers must avoid duplicate keys. */
-  const entryFor = (items: ToggleGroupEntry[], value: string) =>
+  const entryFor = (items: readonly ToggleGroupEntry[], value: string) =>
     items.find((entry) => entry.value === value)
 
   /** Stores a proposal only while uncontrolled, then notifies the current callback. */
@@ -162,7 +163,7 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
     own.onValueChange?.(next)
   }
 
-  const build = (items: ToggleGroupEntry[], stop = active()) =>
+  const build = (items: readonly ToggleGroupEntry[], stop = active()) =>
     toggleGroup<string>({
       items: items.map((entry) => entry.value),
       mode: mode(),
@@ -182,22 +183,11 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
     })
   const engine = createMemo(() => build(entries()))
 
-  let registered: ToggleGroupEntry[] = []
-  /** Replaces the registry. The server keeps none, so its items stay tabbable. */
-  const publish = (next: ToggleGroupEntry[]) => {
-    registered = next
-    if (!isServer) setEntries(next)
-  }
-  /** Sorts on addition and publishes removals; item keydown catches later DOM-only reordering. */
   const register: ToggleGroupContextValue['register'] = (entry, snapshot) => {
-    Object.assign(entry, snapshot)
-    publish([...registered, entry].sort(byDomOrder))
+    const record = registry.register(Object.assign(entry, snapshot))
     return {
-      update(next) {
-        Object.assign(entry, next)
-        publish([...registered])
-      },
-      dispose: () => publish(registered.filter((other) => other !== entry)),
+      update: (next) => record.update(Object.assign(entry, next)),
+      dispose: record.dispose,
     }
   }
 
@@ -207,10 +197,10 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
    * an unset active value cannot fall back to a different first item mid-event.
    */
   const resorted = () => {
-    const next = reordered(registered)
-    if (!next) return undefined
-    const pinned = build(registered, latest).state.active
-    publish(next)
+    const before = registry.current()
+    const next = registry.refresh()
+    if (next === before) return undefined
+    const pinned = build(before, latest).state.active
     activate(pinned)
     return build(next, pinned)
   }

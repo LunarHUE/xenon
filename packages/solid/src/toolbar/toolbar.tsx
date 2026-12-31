@@ -11,7 +11,7 @@ import { ToolbarContext } from './context'
 import type { ToolbarContextValue, ToolbarEntry } from './context'
 import { ToolbarButton, ToolbarGroup, ToolbarLink, ToolbarSeparator } from './items'
 import { spread } from '../spread'
-import { byDomOrder, reordered } from '../internal/dom-order'
+import { createOrderedRegistry } from '../internal/ordered-registry'
 
 /** Library-owned root settings, replacing matching host props. */
 interface Own extends Pick<CompositeOptions<string>, 'orientation' | 'loop'> {
@@ -62,8 +62,9 @@ function ToolbarRoot<T extends ValidComponent = 'div'>(props: ToolbarProps<T>): 
     'children'
   )
 
-  // Keyed children unregister while Solid disposes an owned computation.
-  const [entries, setEntries] = createSignal<ToolbarEntry[]>([], { ownedWrite: true })
+  const registry = createOrderedRegistry<ToolbarEntry>((entry) => entry.el)
+  // Server markup must not depend on which items have registered so far, so it sees none.
+  const entries = (): readonly ToolbarEntry[] => (isServer ? [] : registry.entries())
   const [active, setActive] = createSignal<ToolbarEntry>()
   // Signal reads stay at their committed value until the batch flushes; this mirror
   // sees writes made earlier in the same event, such as focus from an author handler.
@@ -78,7 +79,7 @@ function ToolbarRoot<T extends ValidComponent = 'div'>(props: ToolbarProps<T>): 
   const direction = () => own.dir ?? ambient()
   const disabled = () => booleanAttribute(own.disabled)
 
-  const build = (items: ToolbarEntry[], stop = active()) =>
+  const build = (items: readonly ToolbarEntry[], stop = active()) =>
     composite<ToolbarEntry>({
       items,
       active: stop,
@@ -93,22 +94,11 @@ function ToolbarRoot<T extends ValidComponent = 'div'>(props: ToolbarProps<T>): 
     })
   const engine = createMemo(() => build(entries()))
 
-  let registered: ToolbarEntry[] = []
-  /** Replaces the registry. The server keeps none, so its items stay tabbable. */
-  const publish = (next: ToolbarEntry[]) => {
-    registered = next
-    if (!isServer) setEntries(next)
-  }
-  /** Publishes a DOM-sorted registry and removes entries by identity during descendant cleanup. */
   const register: ToolbarContextValue['register'] = (entry, snapshot) => {
-    Object.assign(entry, snapshot)
-    publish([...registered, entry].sort(byDomOrder))
+    const record = registry.register(Object.assign(entry, snapshot))
     return {
-      update(next) {
-        Object.assign(entry, next)
-        publish([...registered])
-      },
-      dispose: () => publish(registered.filter((other) => other !== entry)),
+      update: (next) => record.update(Object.assign(entry, next)),
+      dispose: record.dispose,
     }
   }
 
@@ -118,10 +108,10 @@ function ToolbarRoot<T extends ValidComponent = 'div'>(props: ToolbarProps<T>): 
    * an unset active value cannot fall back to a different first item mid-event.
    */
   const resorted = () => {
-    const next = reordered(registered)
-    if (!next) return undefined
-    const pinned = build(registered, latest).state.active
-    publish(next)
+    const before = registry.current()
+    const next = registry.refresh()
+    if (next === before) return undefined
+    const pinned = build(before, latest).state.active
     activate(pinned)
     return build(next, pinned)
   }

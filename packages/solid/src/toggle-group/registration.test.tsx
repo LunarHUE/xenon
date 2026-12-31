@@ -83,3 +83,40 @@ test('an updated item still follows a keyed reorder', () => {
   press(get('c'), 'ArrowRight')
   expect(get('a')).toHaveFocus()
 })
+
+test('a key after a keyed move navigates from the old stop in the new order', () => {
+  const [keys, setKeys] = createSignal(['a', 'b', 'c'])
+  render(() => (
+    <ToggleGroup>
+      <For each={keys()}>{(key) => <ToggleGroup.Item value={key} data-testid={key} />}</For>
+    </ToggleGroup>
+  ))
+  flush()
+  const nodes = ['a', 'b', 'c'].map(get)
+  setKeys(['c', 'a', 'b'])
+  flush()
+  expect(['a', 'b', 'c'].map(get)).toEqual(nodes)
+  // Nothing has been focused, so the stop is only the fallback to the first item.
+  press(get('a'), 'x')
+  expect(['c', 'a', 'b'].map((key) => get(key).getAttribute('tabindex'))).toEqual(['-1', '0', '-1'])
+
+  setKeys(['b', 'a', 'c'])
+  flush()
+  press(get('a'), 'ArrowRight')
+  expect(get('c')).toHaveFocus()
+})
+
+test('a key uses focus from the same batch after a keyed move', () => {
+  const [keys, setKeys] = createSignal(['a', 'b', 'c'])
+  render(() => (
+    <ToggleGroup>
+      <For each={keys()}>{(key) => <ToggleGroup.Item value={key} data-testid={key} />}</For>
+    </ToggleGroup>
+  ))
+  flush()
+  setKeys(['b', 'c', 'a'])
+  flush()
+  get('c').focus()
+  press(get('c'), 'ArrowRight')
+  expect(get('a')).toHaveFocus()
+})

@@ -29,7 +29,7 @@ test('toolbar and toggle items hydrate in place, update and leave', async () => 
   const stops = (kind: string) =>
     [...root.querySelectorAll(`[data-${kind}]`)].map((node) => node.getAttribute('tabindex'))
   const nodes = all()
-  // Nothing registers on the server, so every item stays reachable by Tab.
+  // Server output ignores registered items, so every item stays reachable by Tab.
   expect(stops('item')).toEqual(['0', '0', '0'])
   expect(stops('toggle')).toEqual(['0', '0'])
 
