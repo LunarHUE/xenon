@@ -70,6 +70,7 @@ export type NavigationMenuProps<T extends ValidComponent = 'nav'> = Omit<
  * snapshots, never props, because the root can rerun before a removed item is disposed.
  */
 interface Entry {
+  id(): string | undefined
   disabled(): boolean
   value(): string
   element?: HTMLElement
@@ -87,7 +88,7 @@ interface Context {
   change(value: string | null): void
   result(): ReturnType<typeof navigationMenu>
   id(part: 'trigger' | 'content', value: string): string
-  claim(part: 'trigger' | 'content', value: string, id: string): void
+  claim(part: 'content', value: string, id: string): void
   register(entry: Entry): () => void
   trigger(): HTMLElement | undefined
   panel(value?: string | null): HTMLElement | undefined
@@ -148,7 +149,18 @@ export function NavigationMenuRoot<T extends ValidComponent = 'nav'>(
     timer = undefined
   }
   const value = () => (own.value === undefined ? internal() : own.value)
+  // Trigger IDs follow the mounted entry when its value changes.
+  const triggerIds = createMemo(() => {
+    version()
+    return new Map(entries.map((entry) => [entry.value(), entry.id()] as const))
+  })
   const id = (part: string, item: string) => {
+    if (part === 'trigger') {
+      const claimed = isServer
+        ? entries.find((entry) => entry.value() === item)?.id()
+        : triggerIds().get(item)
+      if (claimed) return claimed
+    }
     const key = `${part}:${item}`
     if (!ids.has(key)) ids.set(key, `${base}-${part}-${ids.size}`)
     return ids.get(key)!
@@ -367,19 +379,21 @@ export function NavigationMenuTrigger<T extends ValidComponent = 'button'>(
   const item = useContext(ItemContext)
   if (!item) throw new Error('NavigationMenu.Trigger must be rendered inside NavigationMenu.Item')
   const own = props as HostProps<'button'>
-  if (own.id) context.claim('trigger', item(), own.id)
+  const authorId = () => (typeof own.id === 'string' ? own.id : undefined)
+  const [id, setId] = createSignal(untrack(authorId))
   const [value, setValue] = createSignal(untrack(item))
   const [disabled, setDisabled] = createSignal(untrack(() => booleanAttribute(own.disabled)))
-  const entry: Entry = { value, disabled }
+  const entry: Entry = { value, disabled, id }
   // Registering while rendering gives an initially open popup its anchor.
   onCleanup(context.register(entry))
-  const publish = (next: { value: string; disabled: boolean }) => {
+  const publish = (next: { value: string; disabled: boolean; id: string | undefined }) => {
     if (isServer) return
     setValue(next.value)
     setDisabled(next.disabled)
+    setId(next.id)
   }
   createRegistration(
-    () => ({ value: item(), disabled: booleanAttribute(own.disabled) }),
+    () => ({ value: item(), disabled: booleanAttribute(own.disabled), id: authorId() }),
     (first) => {
       publish(first)
       return { update: publish, dispose() {} }

@@ -60,7 +60,7 @@ function mount(initial: ItemData = { value: 'item' }) {
         <Nav.List>
           <Show when={data()}>
             <Nav.Item value={data()!.value}>
-              <Nav.Trigger disabled={data()!.disabled} data-testid="item">
+              <Nav.Trigger id="live-trigger" disabled={data()!.disabled} data-testid="item">
                 Item
               </Nav.Trigger>
             </Nav.Item>
