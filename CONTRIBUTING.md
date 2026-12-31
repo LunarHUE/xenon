@@ -131,7 +131,8 @@ A maintainer does these by hand. CI never publishes.
 `bun run release` builds the three packages, packs each `dist/`, checks the
 tarball and publishes it, core first. It skips versions already on npm, so it
 is safe to run again after a failure. Then it tags each new version as
-`<name>@<version>`.
+`<name>@<version>`. Pushing `@xenon-ui/solid@<version>` automatically creates
+the matching GitHub Release from `packages/solid/CHANGELOG.md`.
 
 Never run `npm publish` in a package's root. The `package.json` there points
 at `src/`. The one that ships is written into `dist/` by the build.
