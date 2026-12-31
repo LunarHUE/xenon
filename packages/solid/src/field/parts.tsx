@@ -1,10 +1,11 @@
 import type { PartProps } from '@xenon-ui/core'
-import { dynamic, isServer } from '@solidjs/web'
+import { dynamic } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import { Show, createMemo, omit, onCleanup, onSettled, untrack } from 'solid-js'
+import { Show, createMemo, omit, onSettled, untrack } from 'solid-js'
 
 import { booleanAttribute, setRef } from '../internal/host'
 import { fieldDescribedBy, fieldFlags, fieldLabelledBy, isLabelable, useField } from './context'
+import { createIdRegistration } from './registration'
 import { spread } from '../spread'
 
 /** Owned ref contract for the native label host. */
@@ -81,14 +82,15 @@ export function FieldLabel(props: FieldLabelProps): JSX.Element {
   const rest = omit(props as Record<string, unknown>, 'ref', 'children', 'id')
   const content = createMemo(() => props.children)
   const context = useField('Field.Label')
-  if (isServer) onCleanup(context.registerLabel(() => own.id ?? context.ids.label))
-  onSettled(() => context.registerLabel(() => own.id ?? context.ids.label, previous))
+  const id = () => own.id ?? context.ids.label
+  let previous: HTMLLabelElement | undefined
+  createIdRegistration(context.registerLabel, id, () => previous)
 
   const part = (): PartProps<'label'> => ({
     attrs: {
       ...fieldFlags(context),
       'data-part': 'label',
-      id: own.id ?? context.ids.label,
+      id: id(),
       for: context.association('for', context.controlId),
     },
     on: {
@@ -111,7 +113,6 @@ export function FieldLabel(props: FieldLabelProps): JSX.Element {
     },
   })
 
-  let previous: HTMLLabelElement | undefined
   const ref = (node: HTMLLabelElement) => {
     if (previous === node) return
     previous = node
@@ -146,11 +147,10 @@ export function FieldDescription<T extends ValidComponent = 'p'>(
   const context = useField('Field.Description')
 
   const id = () => own.id ?? context.ids.description
-  if (isServer) onCleanup(context.registerDescription(id))
-  onSettled(() => context.registerDescription(id, previous))
+  let previous: HTMLElement | undefined
+  createIdRegistration(context.registerDescription, id, () => previous)
 
   const part = (): PartProps<'p'> => ({ attrs: { ...fieldFlags(context), id: id() }, on: {} })
-  let previous: HTMLElement | undefined
   const ref = (node: HTMLElement) => {
     if (previous === node) return
     previous = node
@@ -178,14 +178,13 @@ export function FieldError<T extends ValidComponent = 'p'>(props: FieldErrorProp
   const context = useField('Field.Error')
 
   const id = () => own.id ?? context.ids.error
-  if (isServer) onCleanup(context.registerError(id))
-  onSettled(() => context.registerError(id, previous))
+  let previous: HTMLElement | undefined
+  createIdRegistration(context.registerError, id, () => previous)
 
   const part = (): PartProps<'p'> => ({
     attrs: { ...fieldFlags(context), id: id(), role: 'alert' },
     on: {},
   })
-  let previous: HTMLElement | undefined
   const ref = (node: HTMLElement) => {
     if (previous === node) return
     previous = node
@@ -243,8 +242,8 @@ export function FieldControl<T extends ValidComponent = 'input'>(
   const content = createMemo(() => (props as { children?: JSX.Element }).children)
   const context = useField('Field.Control')
 
-  if (isServer) onCleanup(context.registerControl(() => own.id ?? context.ids.control))
-  onSettled(() => context.registerControl(() => own.id ?? context.ids.control))
+  const id = () => own.id ?? context.ids.control
+  createIdRegistration(context.registerControl, id)
 
   const tag = () => {
     const as = own.as ?? 'input'
@@ -261,7 +260,7 @@ export function FieldControl<T extends ValidComponent = 'input'>(
       'data-required': required() ? '' : undefined,
       'data-readonly': readonly() ? '' : undefined,
       'data-invalid': invalid() ? '' : undefined,
-      id: own.id ?? context.ids.control,
+      id: id(),
       'aria-labelledby': fieldLabelledBy(
         context,
         own['aria-labelledby'],
