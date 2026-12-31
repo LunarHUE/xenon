@@ -1,5 +1,5 @@
 import { isServer } from '@solidjs/web'
-import { createEffect, createOwner, onCleanup, runWithOwner, untrack } from 'solid-js'
+import { createEffect, createRoot, onCleanup, untrack } from 'solid-js'
 
 /** One child's record in a parent's registry. The same record lasts for the child's lifetime. */
 export interface Registration<T> {
@@ -57,7 +57,7 @@ export function createRegistration<T>(
   if (isServer) {
     // Compiled prop getters can create memos. Reading under an owner of its own takes the
     // one slot the client's effect takes, and keeps those memos out of the child's keys.
-    const snapshot = runWithOwner(createOwner(), () => untrack(read))
+    const snapshot = createRoot(() => untrack(read))
     current = { registration: untrack(() => register(snapshot)), snapshot }
     return
   }
