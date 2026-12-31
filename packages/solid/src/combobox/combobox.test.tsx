@@ -1,5 +1,5 @@
 import { cleanup, render } from '@solidjs/testing-library'
-import { createSignal, flush } from 'solid-js'
+import { createSignal, flush, Show } from 'solid-js'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Combobox } from './index'
 import { Field } from '../field'
@@ -577,4 +577,87 @@ describe('Combobox explicit children', () => {
     flush()
     expect(labels()).toEqual(['Apple', 'Apricot', 'Cherry'])
   })
+})
+
+test('option ID updates reach the active descendant without rebuilding the Core snapshot', () => {
+  const [id, setId] = createSignal<string | undefined>('before')
+  const filter = vi.fn(() => true)
+  const view = render(() => (
+    <Combobox items={items} filter={filter} defaultOpen>
+      <Combobox.Input aria-label="Fruit" />
+      <Combobox.Positioner>
+        <Combobox.Content>
+          <Combobox.Item value="a" id={id()} />
+        </Combobox.Content>
+      </Combobox.Positioner>
+    </Combobox>
+  ))
+  flush()
+  const input = view.getByRole('combobox')
+  press(input, 'ArrowDown')
+  expect(input).toHaveAttribute('aria-activedescendant', 'before')
+  filter.mockClear()
+  setId('after')
+  flush()
+  expect(input).toHaveAttribute('aria-activedescendant', 'after')
+  setId(undefined)
+  flush()
+  expect(input).toHaveAttribute(
+    'aria-activedescendant',
+    view.container.querySelector('[role=option]')!.id
+  )
+  expect(filter).not.toHaveBeenCalled()
+})
+
+test('the active descendant clears while no option renders the active value', () => {
+  const [shown, setShown] = createSignal(true)
+  const [value, setValue] = createSignal('a')
+  const [id, setId] = createSignal<string>()
+  const view = render(() => (
+    <Combobox items={items} defaultOpen>
+      <Combobox.Input aria-label="Fruit" />
+      <Combobox.Positioner>
+        <Combobox.Content>
+          <Show when={shown()}>
+            <Combobox.Item value={value()} id={id()} />
+          </Show>
+        </Combobox.Content>
+      </Combobox.Positioner>
+    </Combobox>
+  ))
+  flush()
+  const control = view.getByRole('combobox')
+  const active = () => control.getAttribute('aria-activedescendant')
+  const row = () => view.container.querySelector('[role=option]')!
+  press(control, 'ArrowDown')
+  const generated = row().id
+  expect(generated).not.toBe('')
+  expect(active()).toBe(generated)
+
+  setShown(false)
+  flush()
+  expect(active()).toBeNull()
+  setShown(true)
+  flush()
+  expect(active()).toBe(generated)
+  expect(row().id).toBe(generated)
+
+  setValue('c')
+  flush()
+  expect(active()).toBeNull()
+  setValue('a')
+  flush()
+  expect(active()).toBe(generated)
+
+  // The same holds for an author ID, including one that changes while the row is gone.
+  setId('before')
+  flush()
+  expect(active()).toBe('before')
+  setShown(false)
+  flush()
+  expect(active()).toBeNull()
+  setId('after')
+  setShown(true)
+  flush()
+  expect(active()).toBe('after')
 })

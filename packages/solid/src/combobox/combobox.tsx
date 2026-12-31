@@ -29,8 +29,17 @@ import { booleanAttribute, setRef } from '../internal/host'
 import { useFieldContext, fieldDescribedBy, fieldLabelledBy } from '../field/context'
 import { createBlockedClose } from '../internal/blocked-close'
 import { createPresence } from '../internal/presence'
-import { SelectionPopup, useSelectionPositioner } from '../internal/selection-popup'
-import type { SelectionPopupProps, SelectionPopupSource } from '../internal/selection-popup'
+import { createRegistration } from '../internal/registration'
+import {
+  SelectionPopup,
+  createOptionIds,
+  useSelectionPositioner,
+} from '../internal/selection-popup'
+import type {
+  OptionIds,
+  SelectionPopupProps,
+  SelectionPopupSource,
+} from '../internal/selection-popup'
 import { spread } from '../spread'
 import { OverlayPortal } from '../internal/overlay-portal'
 import { subscribeFormReset } from '../internal/form-reset'
@@ -128,15 +137,13 @@ interface Context {
   contentId(): string
   /** Register a live popup ID. */
   registerContentId(read: () => string | undefined): () => void
-  /** Resolve a custom option ID or its generated fallback. */
-  optionId(value: string): string
-  /** Register an option ID getter. */
-  registerOptionId(value: string, read: () => string | undefined): () => void
+  /** Register a rendered option's value and author ID. */
+  registerOption: OptionIds['register']
   /** Virtualized viewport, when one is rendered. */
   virtual(): VirtualBinding | undefined
   setVirtual(binding: VirtualBinding | undefined): void
-  /** Whether the highlighted option has a mounted row, so aria-activedescendant may name it. */
-  activeMounted(): boolean
+  /** ID of the highlighted option while the popup is open and the option has a mounted row. */
+  activeId(): string | undefined
 }
 const Context = /* @__PURE__ */ createContext<Context>()
 /** Read the owning combobox; parts cannot be rendered outside its root. */
@@ -186,18 +193,12 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
       invalidateIds()
     }
   }
-  const optionIds = new Map<string, () => string | undefined>()
+  // Option registrations affect the active descendant, not the popup and listbox IDs.
+  const optionIds = createOptionIds()
+  // Root data can list options that no part renders, and those have no element to reference.
   const optionId = (value: string) => {
-    idRevision()
-    return optionIds.get(value)?.() ?? (engine().parts.item(value).attrs.id as string)
-  }
-  const registerOptionId = (value: string, read: () => string | undefined) => {
-    optionIds.set(value, read)
-    invalidateIds()
-    return () => {
-      if (optionIds.get(value) === read) optionIds.delete(value)
-      invalidateIds()
-    }
+    const option = optionIds.get(value)
+    return option && (option.id ?? (engine().parts.item(value).attrs.id as string))
   }
   const base = untrack(() => props.id) ?? `xenon-combobox-${createUniqueId()}`
   const initial = untrack(() => props.defaultValue)
@@ -356,17 +357,21 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
     associations,
     contentId,
     registerContentId,
-    optionId,
-    registerOptionId,
+    registerOption: optionIds.register,
     virtual,
     setVirtual(binding) {
       // Only a highlighted option reads this, and events set the highlight.
       if (!isServer) setVirtual(() => binding)
     },
-    activeMounted() {
+    activeId() {
+      const activeValue = open() ? engine().state.activeValue : undefined
+      if (activeValue === undefined) return undefined
       const list = virtual()
-      const activeValue = engine().state.activeValue
-      return !list || activeValue === undefined || list.handle.isRendered(list.index(activeValue))
+      if (!list) return optionId(activeValue)
+      // Virtual rows do not register. The virtualizer knows which ones are mounted.
+      return list.handle.isRendered(list.index(activeValue))
+        ? (engine().parts.item(activeValue).attrs.id as string)
+        : undefined
     },
     props,
     engine,
@@ -496,18 +501,8 @@ function ComboboxInput(props: ComboboxInputProps): JSX.Element {
     required: undefined,
     'aria-required': !context.popupInput && context.required() ? 'true' : undefined,
     'aria-activedescendant': context.associations
-      ? context.associations.attribute('aria-activedescendant', () =>
-          context.source.open() &&
-          context.engine().state.activeValue !== undefined &&
-          context.activeMounted()
-            ? context.optionId(context.engine().state.activeValue!)
-            : undefined
-        )
-      : context.source.open() &&
-          context.engine().state.activeValue !== undefined &&
-          context.activeMounted()
-        ? context.optionId(context.engine().state.activeValue!)
-        : undefined,
+      ? context.associations.attribute('aria-activedescendant', context.activeId)
+      : context.activeId(),
     'aria-controls': context.associations
       ? context.associations.attribute('aria-controls', () =>
           context.source.open() || context.props.forceMount ? context.listId() : undefined
@@ -620,21 +615,21 @@ function ComboboxContent(props: ComboboxContentProps): JSX.Element {
 
 /** Option surface props; value must identify an item in the root collection. */
 export type ComboboxItemProps = Omit<ComponentProps<'div'>, 'value'> & {
-  /** Stable collection value. */
+  /** Value of an item in the root collection. */
   value: string
 }
 /** Selects on click and highlights on pointer movement without taking input focus. */
 function ComboboxItem(props: ComboboxItemProps): JSX.Element {
   const context = useCombobox()
-  const rest = omit(props as Record<string, unknown>, 'children', 'value')
-  onCleanup(
-    // eslint-disable-next-line solid/reactivity -- Value identifies this option lifetime; the registry retains its live ID reader.
-    context.registerOptionId(props.value, () =>
-      typeof props.id === 'string' ? props.id : undefined
-    )
+  const rest = omit(props as Record<string, unknown>, 'children', 'value', 'id')
+  // An undefined author ID keeps the generated one, which the root falls back to.
+  const attributes = () => (props.id === undefined ? rest : { ...rest, id: props.id })
+  createRegistration(
+    () => ({ value: props.value, id: typeof props.id === 'string' ? props.id : undefined }),
+    context.registerOption
   )
   return (
-    <div {...spread(context.engine().parts.item(props.value), { ...rest })}>{props.children}</div>
+    <div {...spread(context.engine().parts.item(props.value), attributes())}>{props.children}</div>
   )
 }
 
@@ -837,7 +832,6 @@ function VirtualViewport(props: ComboboxViewportProps): JSX.Element {
       <VirtualList.Item
         item={row.item}
         {...spread(context.engine().parts.item(value), {
-          id: context.optionId(value),
           'aria-setsize': String(context.engine().state.items.length),
           'aria-posinset': String((index().get(value) ?? 0) + 1),
         })}
