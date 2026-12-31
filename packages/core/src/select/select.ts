@@ -1,3 +1,4 @@
+import { indexBy } from '../internal/index-by'
 import type { PartProps } from '../part'
 
 /** Data retained while the popup is unmounted, for display, typeahead, and forms. */
@@ -82,11 +83,15 @@ export function select(options: SelectOptions): SelectResult {
   const open = options.open ?? false
   const blocked = options.disabled || options.readonly
   const enabled = options.items.filter((item) => !item.disabled)
-  const activeValue = enabled.some((item) => item.value === options.activeValue)
+  const enabledByValue = indexBy(enabled, (item) => item.value)
+  const isEnabled = (value: string | undefined) => value !== undefined && enabledByValue.has(value)
+  const activeValue = isEnabled(options.activeValue)
     ? options.activeValue
-    : (enabled.find((item) => item.value === options.value)?.value ?? enabled[0]?.value)
+    : isEnabled(options.value)
+      ? options.value
+      : enabled[0]?.value
   const commit = (value: string | undefined) => {
-    if (blocked || !enabled.some((item) => item.value === value)) return
+    if (blocked || !isEnabled(value)) return
     if (value !== options.value) options.onValueChange?.(value)
   }
   const show = (edge?: 'first' | 'last') => {
@@ -204,7 +209,7 @@ export function select(options: SelectOptions): SelectResult {
   }
   /** Option events preserve trigger focus; click commits only enabled metadata entries. */
   function item(value: string): PartProps<'div'> {
-    const disabled = !enabled.some((entry) => entry.value === value)
+    const disabled = !isEnabled(value)
     return {
       attrs: {
         role: 'option',
