@@ -21,6 +21,8 @@ import type { Accessor } from 'solid-js'
 import { serverAssociations } from '../field/server-associations'
 import type { Association } from '../field/server-associations'
 import { booleanAttribute, setRef } from '../internal/host'
+import { createRegistration } from '../internal/registration'
+import type { Registration } from '../internal/registration'
 import { escapeClosesTooltip } from '../internal/tooltip-escape'
 import { createShortcut } from '../shortcuts/shortcuts'
 import type { ShortcutHandle } from '../shortcuts/shortcuts'
@@ -89,14 +91,31 @@ export type CommandRootProps<T extends ValidComponent = 'div'> = Omit<
     as?: T
   }
 
-/** One mounted Command.Item. */
-interface Entry {
-  value(): string
-  keywords(): readonly string[] | undefined
-  disabled(): boolean
-  group(): string | undefined
+/** Plain values a mounted Command.Item publishes to the root. */
+interface ItemSnapshot extends CommandItem {
+  disabled: boolean
+}
+/** What the root reads from an item outside computations. */
+interface ItemHost {
   el?: HTMLElement
-  onSelect?(value: string, event: CommandSelectEvent): void
+  onSelect(value: string, event: CommandSelectEvent): void
+}
+/** One mounted Command.Item. The entry keeps its identity while its snapshot changes. */
+interface Entry {
+  snapshot: ItemSnapshot
+  readonly host: ItemHost
+}
+
+/** Compares keywords by contents, because an inline array is new on every read. */
+function sameItem(a: ItemSnapshot, b: ItemSnapshot): boolean {
+  return (
+    a.value === b.value &&
+    a.disabled === b.disabled &&
+    a.group === b.group &&
+    (a.keywords === b.keywords ||
+      (a.keywords?.length === b.keywords?.length &&
+        !!a.keywords?.every((keyword, index) => keyword === b.keywords?.[index])))
+  )
 }
 
 /** Live palette state for custom parts, read through {@link useCommand}. */
@@ -131,7 +150,7 @@ interface Internal extends CommandContextValue {
    * before later items register, so there those attributes wait for the whole palette.
    */
   part<T extends AnyPart>(read: (parts: Parts) => T, ...names: Association[]): T
-  register(entry: Entry): () => void
+  register(snapshot: ItemSnapshot, host: ItemHost): Registration<ItemSnapshot>
   setInput(el: HTMLInputElement): void
   /** Forget the input if it is still this one. */
   releaseInput(el: HTMLInputElement): void
@@ -175,7 +194,7 @@ export function useCommand(): CommandContextValue {
 }
 
 const order = (a: Entry, b: Entry) =>
-  a.el && b.el ? (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1) : 0
+  a.host.el && b.host.el ? (a.host.el.compareDocumentPosition(b.host.el) & 4 ? -1 : 1) : 0
 
 /** Default live-region text. */
 const results = (count: number) =>
@@ -267,13 +286,7 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
   const compute = () =>
     command({
       items:
-        own.items ??
-        (isServer ? registered : entries()).map((entry) => ({
-          value: entry.value(),
-          keywords: entry.keywords(),
-          disabled: entry.disabled(),
-          group: entry.group(),
-        })),
+        own.items ?? (isServer ? registered : entries()).map((entry) => ({ ...entry.snapshot })),
       id: base,
       query: query(),
       activeValue: own.activeValue ?? internalActive(),
@@ -297,8 +310,8 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
   }
   /** Run an item's handler, then let Command.Dialog close unless it was canceled. */
   const select = (value: string) => {
-    const entry = registered.find((candidate) => candidate.value() === value)
-    if (entry?.disabled()) return
+    const entry = registered.find((candidate) => candidate.snapshot.value === value)
+    if (entry?.snapshot.disabled) return
     let prevented = false
     const event: CommandSelectEvent = {
       value,
@@ -310,7 +323,7 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
       },
     }
     const before = untrack(pages)
-    entry?.onSelect?.(value, event)
+    entry?.host.onSelect(value, event)
     own.onSelect?.(value, event)
     if (!bridge) return
     // Apply the handlers' writes so an opened page shows in pages.
@@ -391,20 +404,20 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
       changeLoading(1)
       return () => changeLoading(-1)
     },
-    register(entry) {
-      if (isServer) {
-        registered.push(entry)
-        snapshot = undefined
-        return () => {
-          registered.splice(registered.indexOf(entry), 1)
-          snapshot = undefined
-        }
+    register(initial, host) {
+      const entry: Entry = { snapshot: initial, host }
+      const publish = (next: Entry[]) => {
+        registered = next
+        if (isServer) snapshot = undefined
+        else setEntries(next)
       }
-      registered = [...registered, entry].sort(order)
-      setEntries(registered)
-      return () => {
-        registered = registered.filter((other) => other !== entry)
-        setEntries(registered)
+      publish(isServer ? [...registered, entry] : [...registered, entry].sort(order))
+      return {
+        update(next) {
+          entry.snapshot = next
+          publish([...registered])
+        },
+        dispose: () => publish(registered.filter((other) => other !== entry)),
       }
     },
   }
@@ -759,21 +772,41 @@ export function CommandItem(props: CommandItemProps): JSX.Element {
     'children',
     'ref'
   )
-  const entry: Entry = {
-    value: () => props.value,
-    keywords: () => props.keywords,
-    disabled: () => booleanAttribute(props.disabled),
-    group: () => group?.(),
+  const host: ItemHost = {
     onSelect: (value, event) => props.onSelect?.(value, event),
   }
-  if (isServer) onCleanup(context.register(entry))
-  onSettled(() => context.register(entry))
+  // Any useShortcuts() memo reads this, so it cannot call the prop getter either.
+  const [enabled, setEnabled] = createSignal(
+    untrack(() => !booleanAttribute(props.disabled)),
+    { ownedWrite: true }
+  )
+  createRegistration<ItemSnapshot>(
+    () => ({
+      value: props.value,
+      // Copied so that a store array is read here, not by the root.
+      keywords: props.keywords && [...props.keywords],
+      disabled: booleanAttribute(props.disabled),
+      group: group?.(),
+    }),
+    (snapshot) => {
+      const registration = context.register(snapshot, host)
+      if (!isServer) setEnabled(!snapshot.disabled)
+      return {
+        update(next) {
+          registration.update(next)
+          setEnabled(!next.disabled)
+        },
+        dispose: () => registration.dispose(),
+      }
+    },
+    sameItem
+  )
   const binding = untrack(() => props.shortcut)
   const shortcut = binding
     ? createShortcut(binding, () => context.select(untrack(() => props.value)), {
         scope: context.root,
         description: untrack(() => props.value),
-        enabled: () => !booleanAttribute(props.disabled),
+        enabled,
       })
     : undefined
   const part = () =>
@@ -795,7 +828,7 @@ export function CommandItem(props: CommandItemProps): JSX.Element {
         ...rest,
       })}
       ref={(el) => {
-        entry.el = el
+        host.el = el
         setRef(() => props.ref, el)
       }}
     >
