@@ -165,6 +165,117 @@ describe.each<[Mode, Host]>([
   })
 })
 
+describe.each<[Mode, Host]>([
+  ['client', 'button'],
+  ['client', 'div'],
+  ['hydrated', 'button'],
+])('%s %s focused tab stop', (mode, host) => {
+  test.each([false, true])(
+    'it keeps the stop until focus leaves (readonly: %s)',
+    async (readonly) => {
+      const page = await mount(mode, host, { readonly })
+      page.item('a').focus()
+      page.setList(['c', 'a', 'b', 'd'])
+      expect(page.item('a')).toHaveFocus()
+      await page.settle()
+      expect(page.stops()).toEqual(['a'])
+      // A new item registers before the observer runs.
+      page.setList(['new', 'c', 'a', 'b', 'd'])
+      expect(page.item('a')).toHaveFocus()
+      expect(page.stops()).toEqual(['a'])
+      await page.settle()
+      expect(page.stops()).toEqual(['a'])
+
+      page.outside.focus()
+      await page.settle()
+      expect(page.stops()).toEqual(['new'])
+      expect(page.onValueChange).not.toHaveBeenCalled()
+    }
+  )
+
+  test('a selection takes the stop from the focused item', async () => {
+    const page = await mount(mode, host)
+    page.item('a').focus()
+    page.setList(['c', 'a', 'b', 'd'])
+    await page.settle()
+    page.item('b').click()
+    await page.settle()
+    expect(page.item('a')).toHaveFocus()
+    expect(page.stops()).toEqual(['b'])
+  })
+
+  test('removing the focused item gives the stop to the first item', async () => {
+    const page = await mount(mode, host)
+    page.item('a').focus()
+    page.setList(['c', 'a', 'b', 'd'])
+    await page.settle()
+    page.setList(['c', 'b', 'd'])
+    await page.settle()
+    expect(page.stops()).toEqual(['c'])
+  })
+
+  test('a move that drops focus gives the stop to the first item', async () => {
+    const page = await mount(mode, host)
+    const a = page.item('a')
+    a.focus()
+    page.setList(['b', 'c', 'd', 'a'])
+    // Whichever nodes the list moved, detach this one so that it loses focus.
+    const next = a.nextSibling
+    const parent = a.parentNode!
+    a.remove()
+    parent.insertBefore(a, next)
+    expect(a).not.toHaveFocus()
+    await page.settle()
+    expect(page.stops()).toEqual(['b'])
+  })
+
+  test('readonly navigation without a selection leaves the stop in place', async () => {
+    const page = await mount(mode, host, { readonly: true })
+    page.item('a').focus()
+    expect(press(page, 'ArrowDown')).toBe('b')
+    await page.settle()
+    expect(page.stops()).toEqual(['a'])
+  })
+
+  test('switching windows keeps the stop on the active element', async () => {
+    const page = await mount(mode, host)
+    const a = page.item('a')
+    a.focus()
+    page.setList(['c', 'a', 'b', 'd'])
+    await page.settle()
+    a.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await page.settle()
+    expect(page.stops()).toEqual(['a'])
+  })
+})
+
+test('focused native radios still give the tab stop to the first item', async () => {
+  const page = await mount('client', 'input')
+  page.item('a').focus()
+  page.setList(['c', 'a', 'b', 'd'])
+  expect(page.item('a')).toHaveFocus()
+  await page.settle()
+  expect(page.stops()).toEqual(['c'])
+})
+
+test('disposal removes the focus listeners', async () => {
+  const added = vi.spyOn(HTMLElement.prototype, 'addEventListener')
+  const removed = vi.spyOn(HTMLElement.prototype, 'removeEventListener')
+  const page = await mount('client', 'button')
+  const group = page.item('a').parentElement!
+  /** Focus listeners the spied method received for the group. */
+  const calls = (spy: typeof added | typeof removed) =>
+    spy.mock.calls.filter(
+      ([type], index) => spy.mock.contexts[index] === group && type.startsWith('focus')
+    )
+  expect(calls(added).map(([type]) => type)).toEqual(['focusin', 'focusout'])
+  expect(calls(removed)).toEqual([])
+  dispose!()
+  dispose = undefined
+  await page.settle()
+  expect(calls(removed)).toEqual(calls(added))
+})
+
 test('native radios leave keys to the browser and still select after a reorder', async () => {
   const page = await mount('client', 'input', { value: 'a' })
   page.setList(moved)
