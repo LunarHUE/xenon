@@ -11,6 +11,7 @@ import { hasFocusable } from './focusable'
 import { Button } from '../button'
 import type { ButtonProps } from '../button'
 import { spread } from '../spread'
+import { createRegistration } from '../internal/registration'
 
 /** Library-owned tablist ref. */
 interface ListOwn {
@@ -128,9 +129,9 @@ export function TabsList<T extends ValidComponent = 'div'>(props: TabsListProps<
  * Registers a tab and composes core navigation/selection with Button activation.
  *
  * @remarks
- * Registers during SSR and after client settling, with client cleanup on disposal.
- * A supplied ID is forwarded immediately and claimed for linked attributes at the
- * same two points; claims remain until the root is disposed. Author handlers
+ * Registers during SSR and in the first client effect, republishes when its value,
+ * disabled state or ID changes, and unregisters on disposal. A supplied ID is forwarded
+ * immediately and reaches the panel through that registration. Author handlers
  * precede core handlers and can cancel navigation or selection. Disabled state is
  * inherited from the root and forwarded to Button after author-prop merging.
  * @throws If rendered outside Tabs.
@@ -141,25 +142,17 @@ export function TabsTab<T extends ValidComponent = 'button'>(props: TabsTabProps
   const context = useTabs('Tabs.Tab')
 
   const disabled = () => context.disabled() || booleanAttribute(own.disabled)
-  const entry: TabEntry = { el: null, value: () => own.value, disabled }
+  const entry: TabEntry = { el: null, value: '', disabled: false, id: undefined }
 
   const ref = (node: HTMLElement) => {
     entry.el = node
     setRef(() => own.ref, node)
   }
 
-  const claim = () => {
-    if (own.id !== undefined) context.claimId('tab', own.value, own.id)
-  }
-  if (isServer) {
-    claim()
-    context.register(entry)
-  }
-
-  onSettled(() => {
-    claim()
-    return context.register(entry)
-  })
+  createRegistration(
+    () => ({ value: own.value, disabled: booleanAttribute(own.disabled), id: own.id }),
+    (snapshot) => context.register(entry, snapshot)
+  )
 
   const part = createSelectionPart(() =>
     context.tabPart(own.value, typeof (own.as ?? 'button') === 'string')
@@ -204,7 +197,7 @@ export function TabsPanel<T extends ValidComponent = 'div'>(props: TabsPanelProp
   }
 
   const claim = () => {
-    if (own.id !== undefined) context.claimId('panel', own.value, own.id)
+    if (own.id !== undefined) context.claimPanelId(own.value, own.id)
   }
   if (isServer) claim()
 

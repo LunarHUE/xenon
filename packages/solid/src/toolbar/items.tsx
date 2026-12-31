@@ -3,7 +3,7 @@ import { booleanAttribute, setRef } from '../internal/host'
 import type { AnyPart } from '@xenon-ui/core'
 import { dynamic } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
-import { createMemo, omit, onSettled } from 'solid-js'
+import { createMemo, omit } from 'solid-js'
 
 import { ToolbarContext, useToolbar } from './context'
 import type { ToolbarContextValue, ToolbarEntry } from './context'
@@ -12,6 +12,7 @@ import type { ButtonProps } from '../button'
 import { Separator } from '../separator'
 import type { SeparatorProps } from '../separator'
 import { spread } from '../spread'
+import { createRegistration } from '../internal/registration'
 import { toolbarHosts } from '../internal/toolbar-host'
 
 /** Toolbar-owned button props layered over the shared Button adapter. */
@@ -97,21 +98,19 @@ export function ToolbarButton<T extends ValidComponent = 'button'>(
 
   const disabled = () => context.disabled() || booleanAttribute(own.disabled)
   const focusableWhenDisabled = () => own.focusableWhenDisabled ?? true
-  const entry: ToolbarEntry = {
-    el: null,
-    disabled: () => disabled() && !focusableWhenDisabled(),
-  }
+  const entry: ToolbarEntry = { el: null, excluded: false }
+  const snapshot = () => ({ excluded: disabled() && !focusableWhenDisabled() })
 
   const ref = (node: HTMLElement) => {
     entry.el = node
     setRef(() => own.ref, node)
   }
 
-  onSettled(() => context.register(entry))
+  createRegistration(snapshot, (first) => context.register(entry, first))
 
   /** Composes navigation with author props, then supplies resolved disabled behavior to Button. */
   const merged = () => {
-    const out = spread(context.part(entry), { ...rest })
+    const out = spread(context.part(entry, snapshot()), { ...rest })
     out['disabled'] = disabled()
     out['focusableWhenDisabled'] = focusableWhenDisabled()
     return out as unknown as ButtonProps
@@ -131,17 +130,18 @@ export function ToolbarLink(props: ToolbarLinkProps): JSX.Element {
   const own = props as LinkOwn
   const rest = omit(props as Record<string, unknown>, 'as', 'ref')
   const context = useToolbar('Toolbar.Link')
-  const entry: ToolbarEntry = { el: null, disabled: () => false }
+  const entry: ToolbarEntry = { el: null, excluded: false }
+  const snapshot = () => ({ excluded: false })
 
   const ref = (node: HTMLElement) => {
     entry.el = node
     setRef(() => own.ref, node)
   }
 
-  onSettled(() => context.register(entry))
+  createRegistration(snapshot, (first) => context.register(entry, first))
 
   const merged = () => {
-    const out = spread(context.part(entry), { ...rest })
+    const out = spread(context.part(entry, snapshot()), { ...rest })
     out['as'] = 'a'
     return out as unknown as ButtonProps<'a'>
   }
