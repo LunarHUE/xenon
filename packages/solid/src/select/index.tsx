@@ -28,6 +28,7 @@ import { OverlayPortal } from '../internal/overlay-portal'
 import { serverAssociations } from '../field/server-associations'
 import { subscribeFormReset } from '../internal/form-reset'
 import { escapeClosesTooltip } from '../internal/tooltip-escape'
+import { createTypeaheadBuffer } from '../internal/typeahead-buffer'
 
 type SelectOptions = NativeBooleanAttributes<CoreSelectOptions>
 
@@ -64,7 +65,7 @@ function createSelect(props: SelectProps) {
   const [internal, setInternal] = createSignal(untrack(() => props.defaultValue))
   const [internalOpen, setInternalOpen] = createSignal(untrack(() => props.defaultOpen ?? false))
   const [active, setActive] = createSignal<string>()
-  const [search, setSearch] = createSignal('')
+  const typeahead = createTypeaheadBuffer()
   const [trigger, setTrigger] = createSignal<HTMLElement | undefined>(undefined, {
     ownedWrite: true,
   })
@@ -124,7 +125,6 @@ function createSelect(props: SelectProps) {
     revision()
     return contentRead?.() ?? `${base}-content`
   }
-  let timer: ReturnType<typeof setTimeout> | undefined
   const change = (next: string | undefined) => {
     if (
       disabled() ||
@@ -138,8 +138,7 @@ function createSelect(props: SelectProps) {
   }
   const commitOpen = (next: boolean) => {
     if (!next) {
-      clearTimeout(timer)
-      setSearch('')
+      typeahead.reset()
       setActive(undefined)
     }
     if (props.open === undefined) setInternalOpen(next)
@@ -149,7 +148,6 @@ function createSelect(props: SelectProps) {
     if (next !== open()) commitOpen(next)
   }
   createBlockedClose(open, requestedOpen, () => commitOpen(false))
-  onCleanup(() => clearTimeout(timer))
   const life = createPresence({ open, forceMount: () => props.forceMount ?? false })
   const compute = () =>
     select({
@@ -162,15 +160,11 @@ function createSelect(props: SelectProps) {
       required: required(),
       invalid: props.invalid || field?.invalid(),
       ids: { trigger: triggerId(), content: contentId() },
-      search: search(),
+      search: typeahead.search(),
       onValueChange: change,
       onOpenChange: changeOpen,
       onActiveChange: setActive,
-      onSearchChange(next) {
-        setSearch(next)
-        clearTimeout(timer)
-        timer = setTimeout(() => setSearch(''), 700)
-      },
+      onSearchChange: typeahead.update,
     })
   const memo = createMemo(compute)
   const engine = isServer ? compute : memo
