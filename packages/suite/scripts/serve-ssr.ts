@@ -18,6 +18,17 @@ const root = fileURLToPath(new URL('..', import.meta.url))
  */
 const vite = await createViteServer({
   configFile: false,
+  // Discover the Solid runtime and compiler imports together. Rebundling midway through
+  // the first hydration would give the page two independent copies of Solid.
+  optimizeDeps: {
+    include: [
+      'solid-js',
+      'solid-js/internal',
+      'solid-js/attribution',
+      '@solidjs/web',
+      '@solidjs/web/performance-tracks',
+    ],
+  },
   root,
   appType: 'custom',
   plugins: [solid({ ssr: true, refresh: false })],
