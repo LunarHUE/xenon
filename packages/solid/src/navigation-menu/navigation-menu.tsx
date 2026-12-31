@@ -135,7 +135,9 @@ export function NavigationMenuRoot<T extends ValidComponent = 'nav'>(
     untrack(() => own.defaultValue ?? null)
   )
   const [root, setRoot] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true })
-  const [version, setVersion] = createSignal(0, { ownedWrite: true })
+  // Panel hosts report from the effect that also reads trigger IDs, so each list has its own version.
+  const [entryVersion, setEntryVersion] = createSignal(0, { ownedWrite: true })
+  const [panelVersion, setPanelVersion] = createSignal(0, { ownedWrite: true })
   const [ambient, setAmbient] = createSignal<'ltr' | 'rtl'>('ltr', { ownedWrite: true })
   const entries: Entry[] = []
   let panels: Panel[] = []
@@ -151,7 +153,7 @@ export function NavigationMenuRoot<T extends ValidComponent = 'nav'>(
   const value = () => (own.value === undefined ? internal() : own.value)
   // Trigger IDs follow the mounted entry when its value changes.
   const triggerIds = createMemo(() => {
-    version()
+    entryVersion()
     return new Map(entries.map((entry) => [entry.value(), entry.id()] as const))
   })
   const id = (part: string, item: string) => {
@@ -203,30 +205,34 @@ export function NavigationMenuRoot<T extends ValidComponent = 'nav'>(
     },
     register(entry) {
       entries.push(entry)
-      if (!isServer) setVersion((v) => v + 1)
+      if (!isServer) setEntryVersion((v) => v + 1)
       return () => {
-        entries.splice(entries.indexOf(entry), 1)
-        if (!isServer) setVersion((v) => v + 1)
+        const index = entries.indexOf(entry)
+        if (index < 0) return
+        entries.splice(index, 1)
+        if (!isServer) setEntryVersion((v) => v + 1)
       }
     },
     trigger() {
-      version()
+      entryVersion()
+      // A trigger host attaches without a write. The panel that mounts after it supplies the rerun.
+      panelVersion()
       return entries.find((entry) => entry.value() === value())?.element
     },
     panel(item = value()) {
-      version()
+      panelVersion()
       return panels.filter((panel) => panel.value() === item).at(-1)?.element
     },
     registerPanel(panel) {
       panels.push(panel)
       return () => {
         panels = panels.filter((other) => other !== panel)
-        if (!isServer) setVersion((v) => v + 1)
+        if (!isServer) setPanelVersion((v) => v + 1)
       }
     },
     setPanel(panel, element) {
       panel.element = element
-      if (!isServer) setVersion((v) => v + 1)
+      if (!isServer) setPanelVersion((v) => v + 1)
     },
     enter(item) {
       cancel()

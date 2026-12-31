@@ -1,6 +1,7 @@
 import { cleanup, render } from '@solidjs/testing-library'
-import { Match, Show, Switch, createSignal, flush, resetErrorHalt } from 'solid-js'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { Match, OBSERVE, Show, Switch, createSignal, flush, resetErrorHalt } from 'solid-js'
+import { attribution } from 'solid-js/attribution'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { NavigationMenu as Nav } from './navigation-menu'
 import type { ItemData } from './registration-fixture'
 
@@ -213,3 +214,42 @@ test('a replacement item with the same value survives cleanup of the one it repl
   expect(errors).toEqual([])
   returnsTo('new-link', 'new')
 })
+
+test.each([undefined, 'a'])(
+  'a late panel takes its trigger ID without rerunning its own effect with %s open',
+  async (open) => {
+    // EFFECT_WRITES_OWN_SOURCE comes from Solid's attribution engine, so this test turns it on.
+    onTestFinished(attribution.enable({ log: false }))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const capture = OBSERVE!.diagnostics.capture()
+    onTestFinished(() => void capture.stop())
+    const [shown, setShown] = createSignal(false)
+    render(() => (
+      <Nav defaultValue={open}>
+        <Nav.List>
+          <Nav.Item value="a">
+            <Nav.Trigger id="author-trigger" data-testid="item">
+              Item
+            </Nav.Trigger>
+            <Nav.Positioner>
+              <Show when={shown()}>
+                <Nav.Content data-testid="panel">
+                  <Nav.Link href="#item" data-testid="item-link">
+                    Link
+                  </Nav.Link>
+                </Nav.Content>
+              </Show>
+            </Nav.Positioner>
+          </Nav.Item>
+        </Nav.List>
+      </Nav>
+    ))
+    flush()
+    await attempt(() => setShown(true))
+    expect(get('panel')).toHaveAttribute('aria-labelledby', 'author-trigger')
+    expect(capture.events.map((event) => event.code)).not.toContain('EFFECT_WRITES_OWN_SOURCE')
+    if (!open) await attempt(() => get('item').click())
+    returnsTo('item-link', 'item')
+    expect(errors).toEqual([])
+  }
+)
