@@ -38,9 +38,10 @@ interface Options {
 function mount(options: Options = {}) {
   const [keys, setKeys] = createSignal(['a', 'b', 'c'])
   const [disabled, setDisabled] = createSignal(options.disabled)
+  const [value, setValue] = createSignal(options.value)
   render(() => (
     <Tabs
-      value={options.value}
+      value={value()}
       defaultValue={options.defaultValue}
       activationMode={options.activationMode}
       onValueChange={options.onValueChange}
@@ -55,6 +56,7 @@ function mount(options: Options = {}) {
   flush()
   return {
     setDisabled,
+    setValue,
     /** Commits the DOM without yielding to a MutationObserver. */
     move(next: string[]) {
       setKeys(next)
@@ -163,4 +165,77 @@ test('a replacement with the same value does not reclaim an old fallback selecti
   move(['c', 'b', 'a'])
   await observed()
   expect(selected()).toEqual(['c'])
+})
+
+test('disabling a kept fallback tab discards it for good', async () => {
+  const { move, setDisabled } = mount()
+  move(['c', 'a', 'b'])
+  await observed()
+  expect(selected()).toEqual(['a'])
+  setDisabled('a')
+  flush()
+  expect(selected()).toEqual(['c'])
+  setDisabled(undefined)
+  flush()
+  expect(selected()).toEqual(['c'])
+  move(['b', 'c', 'a'])
+  await observed()
+  expect(selected()).toEqual(['c'])
+})
+
+test.each([
+  ['the fallback tab', ['c', 'b'], 'c'],
+  ['another item', ['c', 'a'], 'a'],
+])('removing %s while moving the rest', async (_name, next, expected) => {
+  const { move } = mount()
+  move(next)
+  await observed()
+  expect(selected()).toEqual([expected])
+  move([...next].reverse())
+  await observed()
+  expect(selected()).toEqual([expected])
+})
+
+test('a fallback tab resolved after a removal is kept by later moves', async () => {
+  const { move } = mount()
+  move(['b', 'c'])
+  await observed()
+  move(['c', 'b'])
+  await observed()
+  expect(selected()).toEqual(['b'])
+})
+
+test.each(['a', 'b', 'other'])(
+  'selecting %s discards the tab kept for an unknown selection',
+  async (value) => {
+    const { move, setValue } = mount({ value: 'missing' })
+    move(['c', 'a', 'b'])
+    await observed()
+    expect(selected()).toEqual(['a'])
+    setValue(value)
+    flush()
+    expect(selected()).toEqual([value === 'other' ? 'c' : value])
+    setValue('missing')
+    flush()
+    expect(selected()).toEqual(['c'])
+  }
+)
+
+test('a selection cleared in the same update as a move uses the new order', async () => {
+  const { move, setValue } = mount({ value: 'b' })
+  setValue('missing')
+  move(['c', 'a', 'b'])
+  await observed()
+  expect(selected()).toEqual(['c'])
+})
+
+test('a fallback that a removal and a move both resolve to is kept by later moves', async () => {
+  const { move } = mount()
+  move(['a', 'b', 'c', 'd'])
+  move(['b', 'd', 'c'])
+  await observed()
+  expect(selected()).toEqual(['b'])
+  move(['d', 'c', 'b'])
+  await observed()
+  expect(selected()).toEqual(['b'])
 })

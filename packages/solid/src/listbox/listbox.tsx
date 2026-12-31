@@ -130,6 +130,20 @@ interface Entry {
   snapshot: ItemSnapshot
   readonly host: ItemHost
 }
+/** Active option when none is requested, or the requested one is absent or disabled. */
+interface Fallback {
+  entry: Entry
+  /** Value at the time, since a renamed entry keeps its identity. */
+  value: string
+  requested: string | undefined
+  /** Serialized selection. */
+  selection: string
+}
+const sameFallback = (a: Fallback | undefined, b: Fallback | undefined) =>
+  a?.entry === b?.entry &&
+  a?.value === b?.value &&
+  a?.requested === b?.requested &&
+  a?.selection === b?.selection
 /** Indexes options by value. The first of a repeated value wins. */
 function byFirstValue(entries: readonly Entry[]): ReadonlyMap<string, Entry> {
   const index = new Map<string, Entry>()
@@ -240,11 +254,12 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
   const requested = () => own.activeValue ?? activeValue()
   const selectionKey = () => JSON.stringify(selection())
   /**
-   * Active option resolved before the last move, for when none is requested. It lasts until
-   * the request or selection changes. Only a move sets it, which also publishes the
-   * entries, so it needs no signal.
+   * Fallback kept across moves until another option is active or the request or selection
+   * changes. Only a move sets it, which also publishes the entries, so it needs no signal.
    */
-  let fallback: { entry: Entry; requested: string | undefined; selection: string } | undefined
+  let fallback: Fallback | undefined
+  /** Fallback last resolved from an order known to match the DOM. Only this one is kept. */
+  let settled: Fallback | undefined
   /** The active option for core, which otherwise falls back to the option that is now first. */
   const activeIn = (entryIn: (key: string) => Entry | undefined) => {
     const key = requested()
@@ -288,14 +303,27 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
     const index = byFirstValue(entries)
     return build(valuesOf(entries), (key) => index.get(key))
   }
-  /** Re-reads DOM order. A move keeps the active option, even one that was only a fallback. */
+  /** The fallback these entries resolve to; undefined when the requested option is active. */
+  const fallbackIn = (
+    entries: readonly Entry[],
+    value: string | undefined
+  ): Fallback | undefined => {
+    const request = requested()
+    if (value === undefined || value === request) return undefined
+    const entry = entries.find((option) => option.snapshot.value === value)
+    return entry && { entry, value, requested: request, selection: selectionKey() }
+  }
+  /**
+   * Re-reads DOM order. A move keeps the active option, even one that was only a fallback. A
+   * fallback first resolved in the old order, such as after a removal, resolves again.
+   */
   const refresh = () => {
     const before = registry.current()
     const next = registry.refresh()
     if (next !== before) {
-      const value = buildFrom(before).state.activeValue
-      const entry = before.find((option) => option.snapshot.value === value)
-      fallback = entry ? { entry, requested: requested(), selection: selectionKey() } : undefined
+      const previous = fallbackIn(before, buildFrom(before).state.activeValue)
+      fallback = sameFallback(previous, settled) ? previous : undefined
+      settled = fallbackIn(next, buildFrom(next).state.activeValue)
     }
     return next
   }
@@ -412,6 +440,22 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
     setAmbient(direction === 'rtl' ? 'rtl' : 'ltr')
   })
   createOrderObserver(() => (virtual || own.items ? undefined : root()), refresh)
+  const shown = createMemo(
+    () =>
+      isServer || own.items
+        ? undefined
+        : fallbackIn(registry.entries(), engine().state.activeValue),
+    { equals: sameFallback }
+  )
+  // The DOM is up to date here, but its order may not have been read since it changed.
+  createEffect(shown, (next) => {
+    if (!sameFallback(fallback, next)) fallback = undefined
+    untrack(() => {
+      if (own.items) return
+      const before = registry.current()
+      if (refresh() === before) settled = next
+    })
+  })
   // A keyboard move to an unmounted row scrolls it in; focus it once it renders.
   createEffect(
     () => {

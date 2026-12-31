@@ -3,7 +3,7 @@ import { For, createSignal, flush } from 'solid-js'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { Listbox } from './listbox'
-import type { ListboxProps } from './listbox'
+import type { ListboxProps, ListboxValue } from './listbox'
 
 afterEach(() => {
   cleanup()
@@ -157,4 +157,110 @@ test('a replacement with the same value does not reclaim an old fallback highlig
   move(['c', 'b', 'a'])
   await observed()
   expect(highlighted()).toEqual(['c'])
+})
+
+/** Mounts options whose selection, request and disabled option can change. */
+function control() {
+  const [keys, setKeys] = createSignal(['a', 'b', 'c'])
+  const [value, setValue] = createSignal<ListboxValue>()
+  const [active, setActive] = createSignal<string>()
+  const [disabled, setDisabled] = createSignal<string>()
+  render(() => (
+    <Listbox value={value()} activeValue={active()}>
+      <For each={keys()}>
+        {(key) => (
+          <Listbox.Item value={key} disabled={disabled() === key}>
+            {key}
+          </Listbox.Item>
+        )}
+      </For>
+    </Listbox>
+  ))
+  flush()
+  return {
+    setValue: (next: string | undefined) => setValue(next),
+    setActive: (next: string | undefined) => setActive(next),
+    setDisabled,
+    move(next: string[]) {
+      setKeys(next)
+      flush()
+    },
+  }
+}
+
+test('disabling a kept fallback option discards it for good', async () => {
+  const { move, setDisabled } = control()
+  move(['c', 'a', 'b'])
+  await observed()
+  expect(highlighted()).toEqual(['a'])
+  setDisabled('a')
+  flush()
+  expect(highlighted()).toEqual(['c'])
+  setDisabled(undefined)
+  flush()
+  expect(highlighted()).toEqual(['c'])
+  move(['b', 'c', 'a'])
+  await observed()
+  expect(highlighted()).toEqual(['c'])
+})
+
+test.each([
+  ['the fallback option', ['c', 'b'], 'c'],
+  ['another item', ['c', 'a'], 'a'],
+])('removing %s while moving the rest', async (_name, next, expected) => {
+  const { move } = control()
+  move(next)
+  await observed()
+  expect(highlighted()).toEqual([expected])
+  move([...next].reverse())
+  await observed()
+  expect(highlighted()).toEqual([expected])
+})
+
+test('a fallback option resolved after a removal is kept by later moves', async () => {
+  const { move } = control()
+  move(['b', 'c'])
+  await observed()
+  move(['c', 'b'])
+  await observed()
+  expect(highlighted()).toEqual(['b'])
+})
+
+test.each([
+  ['selection', 'setValue', 'a'],
+  ['selection', 'setValue', 'b'],
+  ['request', 'setActive', 'a'],
+  ['request', 'setActive', 'b'],
+] as const)('a new %s (%s %s) discards the kept option', async (_name, set, value) => {
+  const view = control()
+  view.move(['c', 'a', 'b'])
+  await observed()
+  expect(highlighted()).toEqual(['a'])
+  view[set](value)
+  flush()
+  expect(highlighted()).toEqual([value])
+  view[set](undefined)
+  flush()
+  expect(highlighted()).toEqual(['c'])
+})
+
+test('a selection cleared in the same update as a move uses the new order', async () => {
+  const { move, setValue } = control()
+  setValue('b')
+  flush()
+  setValue(undefined)
+  move(['c', 'a', 'b'])
+  await observed()
+  expect(highlighted()).toEqual(['c'])
+})
+
+test('a fallback that a removal and a move both resolve to is kept by later moves', async () => {
+  const { move } = control()
+  move(['a', 'b', 'c', 'd'])
+  move(['b', 'd', 'c'])
+  await observed()
+  expect(highlighted()).toEqual(['b'])
+  move(['d', 'c', 'b'])
+  await observed()
+  expect(highlighted()).toEqual(['b'])
 })

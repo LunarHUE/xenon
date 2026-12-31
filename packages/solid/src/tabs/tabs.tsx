@@ -6,6 +6,7 @@ import { tabs } from '@xenon-ui/core'
 import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import {
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
@@ -56,6 +57,16 @@ export type TabsProps<T extends ValidComponent = 'div'> = Omit<
 /** Attributes that follow the selection, which the server knows only once every tab has registered. */
 const TAB_SELECTION = ['tabindex', 'aria-selected', 'data-state', 'data-selected'] as const
 const PANEL_SELECTION = ['tabindex', 'hidden', 'data-state', 'data-selected'] as const
+
+/** Tab shown for a selection that is unset or names no tab. */
+interface Fallback {
+  selection: string | undefined
+  entry: TabEntry
+  /** Value at the time, since a renamed entry keeps its identity. */
+  value: string
+}
+const sameFallback = (a: Fallback | undefined, b: Fallback | undefined) =>
+  a?.entry === b?.entry && a?.value === b?.value && a?.selection === b?.selection
 
 /** Indexes entries by value, retaining the first match. */
 function byFirstValue(entries: readonly TabEntry[]): ReadonlyMap<string, TabEntry> {
@@ -151,10 +162,12 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     isServer ? registry.current().find((entry) => entry.value === value) : byValue().get(value)
 
   /**
-   * Tab shown for a selection that is unset or names no tab, as resolved before the last
-   * move. Only a move sets it, which also publishes the entries, so it needs no signal.
+   * Fallback kept across moves until another tab is shown or the selection changes. Only a
+   * move sets it, which also publishes the entries, so it needs no signal.
    */
-  let fallback: { selection: string | undefined; entry: TabEntry } | undefined
+  let fallback: Fallback | undefined
+  /** Fallback last resolved from an order known to match the DOM. Only this one is kept. */
+  let settled: Fallback | undefined
   /** The selection for core, which otherwise falls back to whichever tab is now first. */
   const selectionIn = (
     list: readonly string[],
@@ -216,14 +229,28 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
       (value) => index.get(value)
     )
   }
-  /** Re-reads DOM order. A move keeps the selected tab and the tab stop that has focus. */
+  /** The fallback these entries resolve to; undefined when the selection names a tab. */
+  const fallbackIn = (
+    entries: readonly TabEntry[],
+    value: string | undefined
+  ): Fallback | undefined => {
+    const selection = current()
+    if (value === undefined || value === selection) return undefined
+    const entry = entries.find((tab) => tab.value === value)
+    return entry && { selection, entry, value }
+  }
+  /**
+   * Re-reads DOM order. A move keeps the selected tab and the tab stop that has focus. A
+   * fallback first resolved in the old order, such as after a removal, resolves again.
+   */
   const refresh = () => {
     const before = registry.current()
     const next = registry.refresh()
     if (next === before) return next
     const { value, active } = buildFrom(before).state
-    const entry = before.find((tab) => tab.value === value)
-    fallback = entry ? { selection: current(), entry } : undefined
+    const previous = fallbackIn(before, value)
+    fallback = sameFallback(previous, settled) ? previous : undefined
+    settled = fallbackIn(next, buildFrom(next).state.value)
     const stop = before.find((entry) => entry.value === active)
     if (focused() === undefined && stop?.el?.matches(':focus')) setFocused(active)
     return next
@@ -342,6 +369,18 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     setAmbient(value === 'rtl' ? 'rtl' : 'ltr')
   })
   createOrderObserver(root, refresh)
+  const shown = createMemo(
+    () => (isServer ? undefined : fallbackIn(registry.entries(), result().state.value)),
+    { equals: sameFallback }
+  )
+  // The DOM is up to date here, but its order may not have been read since it changed.
+  createEffect(shown, (next) => {
+    if (!sameFallback(fallback, next)) fallback = undefined
+    untrack(() => {
+      const before = registry.current()
+      if (refresh() === before) settled = next
+    })
+  })
 
   const Host = dynamic(() => (own.as ?? 'div') as ValidComponent)
   const element = (
