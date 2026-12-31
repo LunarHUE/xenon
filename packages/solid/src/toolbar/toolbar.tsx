@@ -82,7 +82,7 @@ function ToolbarRoot<T extends ValidComponent = 'div'>(props: ToolbarProps<T>): 
     composite<ToolbarEntry>({
       items,
       active: stop,
-      disabled: (entry) => entry.disabled(),
+      disabled: (entry) => entry.excluded,
       orientation: orientation(),
       direction: direction(),
       loop: own.loop ?? true,
@@ -94,13 +94,21 @@ function ToolbarRoot<T extends ValidComponent = 'div'>(props: ToolbarProps<T>): 
   const engine = createMemo(() => build(entries()))
 
   let registered: ToolbarEntry[] = []
+  /** Replaces the registry. The server keeps none, so its items stay tabbable. */
+  const publish = (next: ToolbarEntry[]) => {
+    registered = next
+    if (!isServer) setEntries(next)
+  }
   /** Publishes a DOM-sorted registry and removes entries by identity during descendant cleanup. */
-  const register = (entry: ToolbarEntry) => {
-    registered = [...registered, entry].sort(byDomOrder)
-    setEntries(registered)
-    return () => {
-      registered = registered.filter((other) => other !== entry)
-      setEntries(registered)
+  const register: ToolbarContextValue['register'] = (entry, snapshot) => {
+    Object.assign(entry, snapshot)
+    publish([...registered, entry].sort(byDomOrder))
+    return {
+      update(next) {
+        Object.assign(entry, next)
+        publish([...registered])
+      },
+      dispose: () => publish(registered.filter((other) => other !== entry)),
     }
   }
 
@@ -113,23 +121,22 @@ function ToolbarRoot<T extends ValidComponent = 'div'>(props: ToolbarProps<T>): 
     const next = reordered(registered)
     if (!next) return undefined
     const pinned = build(registered, latest).state.active
-    registered = next
-    setEntries(next)
+    publish(next)
     activate(pinned)
     return build(next, pinned)
   }
 
-  const navigable = () => entries().some((entry) => !entry.disabled())
+  const navigable = () => entries().some((entry) => !entry.excluded)
 
   const context: ToolbarContextValue = {
     register,
     // Until the client registry exists, native items must remain keyboard reachable.
     // Excluded items never hold the stop, even when core falls back to one with no enabled peer.
-    part: (entry) => {
+    part: (entry, { excluded }) => {
       const part = engine().parts.item(entry)
       const attrs =
-        isServer || entries().length === 0 || entry.disabled()
-          ? { ...part.attrs, tabindex: entry.disabled() ? -1 : 0 }
+        isServer || entries().length === 0 || excluded
+          ? { ...part.attrs, tabindex: excluded ? -1 : 0 }
           : part.attrs
       return {
         attrs,

@@ -1,20 +1,26 @@
 import type { AnyPart } from '@xenon-ui/core'
 import { createContext, useContext } from 'solid-js'
 
-/** Stable identity registered for one navigable toolbar item. */
-export interface ToolbarEntry {
+import type { Registration } from '../internal/registration'
+
+/** Plain navigation state an item publishes to its toolbar. */
+export interface ToolbarSnapshot {
+  /** Whether navigation skips this item, independent of an aria-disabled item that remains focusable. */
+  excluded: boolean
+}
+
+/** Stable identity registered for one navigable toolbar item, holding its last published state. */
+export interface ToolbarEntry extends ToolbarSnapshot {
   /** Forwarded host used for DOM ordering and focus; null before the ref arrives. */
   el: HTMLElement | null
-  /** Whether navigation skips this item, independent of an aria-disabled item that remains focusable. */
-  disabled: () => boolean
 }
 
 /** Shared navigation registry and inherited policy for toolbar descendants. */
 export interface ToolbarContextValue {
-  /** Adds an entry and sorts current entries by DOM order. Returned cleanup removes this identity and is repeatable. */
-  register: (entry: ToolbarEntry) => () => void
-  /** Current tab index and composite key/focus handlers; excluded entries get -1, and server or empty-registry output makes every other entry tabbable. */
-  part: (entry: ToolbarEntry) => AnyPart
+  /** Adds an entry and sorts current entries by DOM order. Updates keep its identity and position, and disposal removes that identity. The server stores nothing. */
+  register: (entry: ToolbarEntry, snapshot: ToolbarSnapshot) => Registration<ToolbarSnapshot>
+  /** Current tab index and composite key/focus handlers; excluded items get -1, and server or empty-registry output makes every other item tabbable. Pass the item's own current state, which it knows before registering. */
+  part: (entry: ToolbarEntry, snapshot: ToolbarSnapshot) => AnyPart
   /** Resolved navigation axis, also used to infer separator orientation. */
   orientation: () => 'horizontal' | 'vertical'
   /** Inherited disabled state for buttons; links do not consume this flag. */

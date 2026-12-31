@@ -62,6 +62,39 @@ test('virtual viewport mounts the highlighted option before naming it', async ()
   expect(change).toHaveBeenCalledWith('host-999')
 })
 
+test('scrolling the highlighted row out of the window clears its reference until it returns', async () => {
+  const view = render(() => (
+    <Combobox items={items} defaultOpen>
+      <Combobox.Input aria-label="Host" />
+      <Combobox.Positioner>
+        <Combobox.Content>
+          <Combobox.Viewport ref={viewport} virtual={{ size: 20 }} />
+        </Combobox.Content>
+      </Combobox.Positioner>
+    </Combobox>
+  ))
+  await settle()
+  const input = view.getByRole('combobox')
+  input.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+  )
+  await settle()
+  const id = input.getAttribute('aria-activedescendant')!
+  expect(document.getElementById(id)).toHaveTextContent('Host 0')
+  const list = document.querySelector<HTMLElement>('[data-part="viewport"]')!
+  const scroll = async (top: number) => {
+    list.scrollTop = top
+    list.dispatchEvent(new Event('scroll'))
+    await settle()
+  }
+  await scroll(4000)
+  expect(document.getElementById(id)).toBeNull()
+  expect(input).not.toHaveAttribute('aria-activedescendant')
+  await scroll(0)
+  expect(document.getElementById(id)).not.toBeNull()
+  expect(input).toHaveAttribute('aria-activedescendant', id)
+})
+
 test('filtering renumbers the visible options', async () => {
   const view = render(() => (
     <Combobox items={items} defaultOpen>

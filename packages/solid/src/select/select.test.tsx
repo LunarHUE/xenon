@@ -1,5 +1,5 @@
 import { cleanup, render } from '@solidjs/testing-library'
-import { createSignal, flush, For } from 'solid-js'
+import { createSignal, flush, For, Show } from 'solid-js'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { Select } from './index'
 import { Field } from '../field'
@@ -350,4 +350,128 @@ test('default labels follow replaced metadata while custom children win', () => 
   replace(items.map((item) => ({ ...item, label: item.label.toUpperCase() })))
   flush()
   expect(labels()).toEqual(['Custom', 'BANANA'])
+})
+
+test('duplicate options keep the remaining author ID when the latest one leaves', () => {
+  const [extra, setExtra] = createSignal(false)
+  const [id, setId] = createSignal('first')
+  const view = render(() => (
+    <Select items={items} defaultOpen>
+      <Select.Trigger aria-label="Fruit" />
+      <Select.Positioner>
+        <Select.Content>
+          <Select.Item value="a" id={id()} />
+          <Show when={extra()}>
+            <Select.Item value="a" id="second" />
+          </Show>
+        </Select.Content>
+      </Select.Positioner>
+    </Select>
+  ))
+  flush()
+  const trigger = view.getByRole('combobox')
+  trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+  flush()
+  const active = () => trigger.getAttribute('aria-activedescendant')
+  expect(active()).toBe('first')
+  setExtra(true)
+  flush()
+  expect(active()).toBe('second')
+  // The earlier option updates in place without taking the value back.
+  setId('renamed')
+  flush()
+  expect(active()).toBe('second')
+  setExtra(false)
+  flush()
+  expect(active()).toBe('renamed')
+})
+
+test('option ID updates reach the active descendant without rebuilding the Core snapshot', () => {
+  const [id, setId] = createSignal<string | undefined>('before')
+  let reads = 0
+  const options = items.map((item) => ({
+    ...item,
+    get value() {
+      reads++
+      return item.value
+    },
+  }))
+  const view = render(() => (
+    <Select items={options} defaultOpen>
+      <Select.Trigger aria-label="Fruit" />
+      <Select.Positioner>
+        <Select.Content>
+          <Select.Item value="a" id={id()} />
+        </Select.Content>
+      </Select.Positioner>
+    </Select>
+  ))
+  flush()
+  const trigger = view.getByRole('combobox')
+  trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+  flush()
+  reads = 0
+  setId('after')
+  flush()
+  expect(trigger).toHaveAttribute('aria-activedescendant', 'after')
+  setId(undefined)
+  flush()
+  expect(trigger).toHaveAttribute(
+    'aria-activedescendant',
+    view.container.querySelector('[role=option]')!.id
+  )
+  expect(reads).toBe(0)
+})
+
+test('the active descendant clears while no option renders the active value', () => {
+  const [shown, setShown] = createSignal(true)
+  const [value, setValue] = createSignal('a')
+  const [id, setId] = createSignal<string>()
+  const view = render(() => (
+    <Select items={items} defaultOpen>
+      <Select.Trigger aria-label="Fruit" />
+      <Select.Positioner>
+        <Select.Content>
+          <Show when={shown()}>
+            <Select.Item value={value()} id={id()} />
+          </Show>
+        </Select.Content>
+      </Select.Positioner>
+    </Select>
+  ))
+  flush()
+  const control = view.getByRole('combobox')
+  const active = () => control.getAttribute('aria-activedescendant')
+  const row = () => view.container.querySelector('[role=option]')!
+  press(control, 'Home')
+  const generated = row().id
+  expect(generated).not.toBe('')
+  expect(active()).toBe(generated)
+
+  setShown(false)
+  flush()
+  expect(active()).toBeNull()
+  setShown(true)
+  flush()
+  expect(active()).toBe(generated)
+  expect(row().id).toBe(generated)
+
+  setValue('c')
+  flush()
+  expect(active()).toBeNull()
+  setValue('a')
+  flush()
+  expect(active()).toBe(generated)
+
+  // The same holds for an author ID, including one that changes while the row is gone.
+  setId('before')
+  flush()
+  expect(active()).toBe('before')
+  setShown(false)
+  flush()
+  expect(active()).toBeNull()
+  setId('after')
+  setShown(true)
+  flush()
+  expect(active()).toBe('after')
 })

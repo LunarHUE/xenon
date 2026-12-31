@@ -5,15 +5,16 @@ import { toggleGroup } from '@xenon-ui/core'
 import type { ToggleGroupMode } from '@xenon-ui/core'
 import type { ToggleHost } from '@xenon-ui/core'
 import type { CompositeDirection } from '@xenon-ui/core'
-import { dynamic } from '@solidjs/web'
+import { dynamic, isServer } from '@solidjs/web'
 import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import { createMemo, createSignal, omit, onSettled, untrack } from 'solid-js'
 
 import { ToggleGroupContext, useToggleGroup } from './context'
-import type { ToggleGroupContextValue, ToggleGroupEntry } from './context'
+import type { ToggleGroupContextValue, ToggleGroupEntry, ToggleGroupSnapshot } from './context'
 import { gate } from '../internal/gate'
 import { spread } from '../spread'
 import { byDomOrder, reordered } from '../internal/dom-order'
+import { createRegistration } from '../internal/registration'
 import { toolbarHost } from '../internal/toolbar-host'
 
 /** Unified internal payload: scalar/undefined in single mode, array in multiple mode. */
@@ -153,7 +154,7 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
 
   /** Resolves the first entry with this current value; callers must avoid duplicate keys. */
   const entryFor = (items: ToggleGroupEntry[], value: string) =>
-    items.find((entry) => entry.value() === value)
+    items.find((entry) => entry.value === value)
 
   /** Stores a proposal only while uncontrolled, then notifies the current callback. */
   const change = (next: GroupValue) => {
@@ -163,13 +164,13 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
 
   const build = (items: ToggleGroupEntry[], stop = active()) =>
     toggleGroup<string>({
-      items: items.map((entry) => entry.value()),
+      items: items.map((entry) => entry.value),
       mode: mode(),
       value: current(),
       active: stop,
       disabled: disabled(),
-      itemDisabled: (value) => entryFor(items, value)?.disabled() ?? false,
-      host: (value) => entryFor(items, value)?.host() ?? 'button',
+      itemDisabled: (value) => entryFor(items, value)?.disabled ?? false,
+      host: (value) => entryFor(items, value)?.host ?? 'button',
       orientation: orientation(),
       direction: own.dir ?? ambient(),
       loop: own.loop ?? true,
@@ -182,13 +183,21 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
   const engine = createMemo(() => build(entries()))
 
   let registered: ToggleGroupEntry[] = []
+  /** Replaces the registry. The server keeps none, so its items stay tabbable. */
+  const publish = (next: ToggleGroupEntry[]) => {
+    registered = next
+    if (!isServer) setEntries(next)
+  }
   /** Sorts on addition and publishes removals; item keydown catches later DOM-only reordering. */
-  const register = (entry: ToggleGroupEntry) => {
-    registered = [...registered, entry].sort(byDomOrder)
-    setEntries(registered)
-    return () => {
-      registered = registered.filter((other) => other !== entry)
-      setEntries(registered)
+  const register: ToggleGroupContextValue['register'] = (entry, snapshot) => {
+    Object.assign(entry, snapshot)
+    publish([...registered, entry].sort(byDomOrder))
+    return {
+      update(next) {
+        Object.assign(entry, next)
+        publish([...registered])
+      },
+      dispose: () => publish(registered.filter((other) => other !== entry)),
     }
   }
 
@@ -201,8 +210,7 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
     const next = reordered(registered)
     if (!next) return undefined
     const pinned = build(registered, latest).state.active
-    registered = next
-    setEntries(next)
+    publish(next)
     activate(pinned)
     return build(next, pinned)
   }
@@ -211,9 +219,10 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
     register,
     // An item the registry lacks, as on the server, gets a part of its own. It keeps its
     // host and disabled state, and stays reachable by Tab while no arrow keys work.
-    part: (entry) => {
-      const source = entries().includes(entry) ? engine() : build([entry])
-      const part = source.parts.item(entry.value())
+    part: (entry, snapshot) => {
+      const part = entries().includes(entry)
+        ? engine().parts.item(entry.value)
+        : build([{ el: null, ...snapshot }]).parts.item(snapshot.value)
       return {
         ...part,
         on: {
@@ -221,7 +230,7 @@ function ToggleGroupRoot<T extends ValidComponent = 'div'>(
           // Keyed lists move hosts without remounting, so navigation re-reads DOM order first.
           keydown(event: KeyboardEvent) {
             const current = resorted() ?? engine()
-            current.parts.item(entry.value()).on.keydown?.(event as never)
+            current.parts.item(entry.value).on.keydown?.(event as never)
           },
         },
       }
@@ -273,21 +282,21 @@ function ToggleGroupItem<T extends ValidComponent = 'button'>(
   const context = useToggleGroup('ToggleGroup.Item')
   const composed = toolbarHost(() => own.as)
 
-  const entry: ToggleGroupEntry = {
-    el: null,
-    value: () => own.value,
-    disabled: () => booleanAttribute(own.disabled),
-    host: () => (composed.matches() ? 'button' : hostOf(own.as)),
-  }
+  const snapshot = (): ToggleGroupSnapshot => ({
+    value: own.value,
+    disabled: booleanAttribute(own.disabled),
+    host: composed.matches() ? 'button' : hostOf(own.as),
+  })
+  const entry: ToggleGroupEntry = { el: null, value: '', disabled: false, host: 'button' }
 
-  const interactive = () => !context.disabled() && !entry.disabled()
+  const interactive = () => !context.disabled() && !booleanAttribute(own.disabled)
 
   const ref = (node: HTMLElement) => {
     entry.el = node
     setRef(() => own.ref, node)
   }
 
-  onSettled(() => context.register(entry))
+  createRegistration(snapshot, (first) => context.register(entry, first))
 
   const merged = () => {
     const out: Record<string, unknown> = { ...rest }
@@ -296,7 +305,7 @@ function ToggleGroupItem<T extends ValidComponent = 'button'>(
   }
 
   const Host = dynamic(() => (own.as ?? 'button') as ValidComponent)
-  return <Host ref={ref} {...spread(composed.part(context.part(entry)), merged())} />
+  return <Host ref={ref} {...spread(composed.part(context.part(entry, snapshot())), merged())} />
 }
 
 /**

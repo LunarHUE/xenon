@@ -50,8 +50,8 @@ export type RadioGroupProps<T extends ValidComponent = 'div'> = Omit<
 
 /** Compare mounted hosts for registration order; missing hosts compare equally. */
 function byDomOrder(a: RadioGroupEntry, b: RadioGroupEntry): number {
-  if (!a.el || !b.el) return 0
-  const relation = a.el.compareDocumentPosition(b.el)
+  if (!a.elements.el || !b.elements.el) return 0
+  const relation = a.elements.el.compareDocumentPosition(b.elements.el)
   if (relation & Node.DOCUMENT_POSITION_FOLLOWING) return -1
   if (relation & Node.DOCUMENT_POSITION_PRECEDING) return 1
   return 0
@@ -61,7 +61,7 @@ function byDomOrder(a: RadioGroupEntry, b: RadioGroupEntry): number {
  * Provides selection and item registration around a radiogroup host.
  *
  * @remarks
- * Items register while rendering on the server and on settlement in the client.
+ * Items register while rendering on the server and in an effect on the client.
  * Client registration is sorted by DOM order when added; later DOM moves are not
  * observed. Custom-host navigation schedules focus on settlement; selection
  * callbacks run synchronously. Native input keys remain browser-owned.
@@ -108,7 +108,7 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
   const generated = createUniqueId()
   const controlled = () => own.value !== undefined
   const current = () => own.value ?? internal()
-  const entryFor = (value: RadioValue) => entries().find((entry) => entry.value() === value)
+  const entryFor = (value: RadioValue) => entries().find((entry) => entry.value === value)
 
   /** Store an uncontrolled request before notifying the author. */
   const change = (next: RadioValue) => {
@@ -118,7 +118,7 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
 
   const compute = () =>
     radioGroup({
-      items: entries().map((entry) => entry.value()),
+      items: entries().map((entry) => entry.value),
       value: current(),
       name: own.name ?? generated,
       form: own.form,
@@ -130,10 +130,10 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
       required: booleanAttribute(own.required),
       invalid: own.invalid,
       describedBy: own['aria-describedby'],
-      itemDisabled: (value) => entryFor(value)?.disabled() ?? false,
+      itemDisabled: (value) => entryFor(value)?.disabled ?? false,
       onValueChange: change,
       onActiveChange: (value) => {
-        onSettled(() => entryFor(value)?.el?.focus())
+        onSettled(() => entryFor(value)?.elements.el?.focus())
       },
     })
   const memo = createMemo(compute)
@@ -142,22 +142,32 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
   const associations = isServer ? serverAssociations() : undefined
   let finished = false
 
-  /** Repair browser-mutated checked properties after controlled or canceled changes. */
+  /** Match native checked properties to the selection after controlled or canceled changes. */
+  const repair = () => {
+    const value = result().state.value
+    for (const { elements, value: item } of entries())
+      if (elements.input) elements.input.checked = item === value
+  }
+  /**
+   * Schedule a repair one pass after settlement. A change handler may also rename items, and
+   * their registrations update in effects that Solid queues behind the first callback.
+   */
   const resync = () => {
-    onSettled(() => {
-      const value = result().state.value
-      for (const entry of entries()) {
-        if (entry.input) entry.input.checked = entry.value() === value
-      }
-    })
+    onSettled(() => onSettled(repair))
   }
 
-  const register = (entry: RadioGroupEntry) => {
-    registered = [...registered, entry].sort(byDomOrder)
-    if (!isServer) setEntries(registered)
-    return () => {
-      registered = registered.filter((other) => other !== entry)
-      if (!isServer) setEntries(registered)
+  const publish = (next: RadioGroupEntry[]) => {
+    registered = next
+    if (!isServer) setEntries(next)
+  }
+  const register: RadioGroupContextValue['register'] = (elements, snapshot) => {
+    publish([...registered, { ...snapshot, elements }].sort(byDomOrder))
+    return {
+      update: (next) =>
+        publish(
+          registered.map((entry) => (entry.elements === elements ? { ...next, elements } : entry))
+        ),
+      dispose: () => publish(registered.filter((entry) => entry.elements !== elements)),
     }
   }
 
@@ -196,7 +206,7 @@ function RadioGroupRoot<T extends ValidComponent = 'div'>(props: RadioGroupProps
 
   /** Use the first registered native radio or mirror, including a null form owner. */
   const owningForm = (): HTMLFormElement | null => {
-    for (const entry of entries()) if (entry.input) return entry.input.form
+    for (const entry of entries()) if (entry.elements.input) return entry.elements.input.form
     return null
   }
 

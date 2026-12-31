@@ -1,6 +1,6 @@
 import { checkbox, toggleSwitch } from '@xenon-ui/core'
 import type { CheckboxHost, CheckboxOptions } from '@xenon-ui/core'
-import { dynamic, isServer } from '@solidjs/web'
+import { dynamic } from '@solidjs/web'
 import type { JSX, ValidComponent } from '@solidjs/web'
 import { Show, createEffect, createMemo, createSignal, omit, onSettled, untrack } from 'solid-js'
 
@@ -8,6 +8,7 @@ import { callEventHandler } from './events'
 import { booleanAttribute, setRef } from './host'
 import { useCheckboxGroup } from '../checkbox-group/context'
 import { tokens } from '../field/context'
+import { createIdRegistration } from '../field/registration'
 
 import { gate } from './gate'
 import { fieldDescribedBy, fieldLabelledBy, useFieldContext } from '../field/context'
@@ -142,8 +143,7 @@ export function createChecked(props: object, kind: 'checkbox' | 'switch'): JSX.E
   const group = kind === 'checkbox' ? candidate : null
   const member = () => group !== null && typeof own.value === 'string'
   const context = inherited === group?.field ? null : inherited
-  if (isServer) context?.registerControl(() => own.id ?? context.ids.control)
-  onSettled(() => context?.registerControl(() => own.id ?? context.ids.control))
+  if (context) createIdRegistration(context.registerControl, () => own.id ?? context.ids.control)
   /** Field truthy flags take precedence over a local false; absence of a Field preserves the local value. */
   const flag = (
     value: JSX.BooleanAttribute | undefined,

@@ -21,7 +21,12 @@ import { booleanAttribute, setRef } from '../internal/host'
 import { useFieldContext, fieldDescribedBy, fieldLabelledBy } from '../field/context'
 import { createBlockedClose } from '../internal/blocked-close'
 import { createPresence } from '../internal/presence'
-import { SelectionPopup, useSelectionPositioner } from '../internal/selection-popup'
+import { createRegistration } from '../internal/registration'
+import {
+  SelectionPopup,
+  createOptionIds,
+  useSelectionPositioner,
+} from '../internal/selection-popup'
 import type { SelectionPopupProps } from '../internal/selection-popup'
 import { spread } from '../spread'
 import { OverlayPortal } from '../internal/overlay-portal'
@@ -108,19 +113,16 @@ function createSelect(props: SelectProps) {
     return index
   })
   // Option registrations affect the active descendant, not the entire Core snapshot.
-  const [optionRevision, setOptionRevision] = createSignal(0, { ownedWrite: true })
-  const optionIds = new Map<string, () => string | undefined>()
+  const optionIds = createOptionIds()
+  // Root data can list options that no part renders, and those have no element to reference.
   const optionId = (value: string) => {
-    optionRevision()
-    return optionIds.get(value)?.() ?? (engine().parts.item(value).attrs.id as string)
+    const option = optionIds.get(value)
+    return option && (option.id ?? (engine().parts.item(value).attrs.id as string))
   }
-  const registerOptionId = (value: string, read: () => string | undefined) => {
-    optionIds.set(value, read)
-    if (!isServer) setOptionRevision((n) => n + 1)
-    return () => {
-      if (optionIds.get(value) === read) optionIds.delete(value)
-      if (!isServer) setOptionRevision((n) => n + 1)
-    }
+  /** ID of the highlighted option while the popup is open and the option is rendered. */
+  const activeId = () => {
+    const activeValue = open() ? engine().state.activeValue : undefined
+    return activeValue === undefined ? undefined : optionId(activeValue)
   }
   const value = () => props.value ?? internal()
   const disabled = () => booleanAttribute(props.disabled) || (field?.disabled() ?? false)
@@ -195,8 +197,8 @@ function createSelect(props: SelectProps) {
     setTrigger,
     setContent,
     registerId,
-    optionId,
-    registerOptionId,
+    activeId,
+    registerOption: optionIds.register,
     optionsByValue,
     change,
     changeOpen,
@@ -317,14 +319,8 @@ export function SelectTrigger<T extends ValidComponent = 'button'>(
     attrs: {
       ...context.engine().parts.trigger.attrs,
       'aria-activedescendant': context.associations
-        ? context.associations.attribute('aria-activedescendant', () =>
-            context.open() && context.engine().state.activeValue !== undefined
-              ? context.optionId(context.engine().state.activeValue!)
-              : undefined
-          )
-        : context.open() && context.engine().state.activeValue !== undefined
-          ? context.optionId(context.engine().state.activeValue!)
-          : undefined,
+        ? context.associations.attribute('aria-activedescendant', context.activeId)
+        : context.activeId(),
       'aria-controls': context.associations
         ? context.associations.attribute('aria-controls', () =>
             context.open() ? context.contentId() : undefined
@@ -413,15 +409,12 @@ export function SelectContent<T extends ValidComponent = 'div'>(
   const rest = omit(props as Record<string, unknown>, 'as', 'ref', 'children', 'id')
   onCleanup(context.registerId('content', () => (typeof own.id === 'string' ? own.id : undefined)))
   createEffect(
-    () => {
-      const activeValue = context.engine().state.activeValue
-      return {
-        open: context.open(),
-        positioned: positioning.state().positioned,
-        content: context.content(),
-        id: activeValue === undefined ? undefined : context.optionId(activeValue),
-      }
-    },
+    () => ({
+      open: context.open(),
+      positioned: positioning.state().positioned,
+      content: context.content(),
+      id: context.activeId(),
+    }),
     (state) => {
       // Initial selection can mount while the native popup is still hidden and unmeasurable.
       if (state.open && state.positioned && state.id)
@@ -459,7 +452,7 @@ export function SelectContent<T extends ValidComponent = 'div'>(
 export type SelectItemProps<T extends ValidComponent = 'div'> = Omit<ComponentProps<T>, 'as'> & {
   /** Host tag or forwarding component, defaulting to div. */
   as?: T
-  /** Nonempty root metadata identity, stable for this option lifetime. */
+  /** Nonempty root metadata identity. */
   value: string
 }
 /** Option with explicit selection and disabled state; author handlers can cancel interaction. */
@@ -468,13 +461,16 @@ export function SelectOption<T extends ValidComponent = 'div'>(
 ): JSX.Element {
   const context = useSelect('Select.Item')
   const own = props as unknown as SelectItemProps<'div'>
-  const rest = omit(props as Record<string, unknown>, 'as', 'value', 'children')
-  onCleanup(
-    context.registerOptionId(own.value, () => (typeof own.id === 'string' ? own.id : undefined))
+  const rest = omit(props as Record<string, unknown>, 'as', 'value', 'children', 'id')
+  // An undefined author ID keeps the generated one, which the root falls back to.
+  const attributes = () => (own.id === undefined ? rest : { ...rest, id: own.id })
+  createRegistration(
+    () => ({ value: own.value, id: typeof own.id === 'string' ? own.id : undefined }),
+    context.registerOption
   )
   const Host = dynamic(() => own.as ?? 'div')
   return (
-    <Host {...spread(context.engine().parts.item(own.value), rest)}>
+    <Host {...spread(context.engine().parts.item(own.value), attributes())}>
       {own.children ?? context.optionsByValue().get(own.value)?.label}
     </Host>
   )

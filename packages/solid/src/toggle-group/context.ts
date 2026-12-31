@@ -2,24 +2,33 @@ import type { AnyPart } from '@xenon-ui/core'
 import type { ToggleHost } from '@xenon-ui/core'
 import { createContext, useContext } from 'solid-js'
 
-/** Registered item identity, host semantics, and DOM target used by the enclosing group. */
-export interface ToggleGroupEntry {
+import type { Registration } from '../internal/registration'
+
+/** Plain item state published to the enclosing group. */
+export interface ToggleGroupSnapshot {
+  /** Unique selection key. */
+  value: string
+  /** Local disabled flag, separate from group disabled state. */
+  disabled: boolean
+  /** Core host semantics inferred from the item as prop. */
+  host: ToggleHost
+}
+
+/** Stable identity and DOM target of a registered item, holding its last published state. */
+export interface ToggleGroupEntry extends ToggleGroupSnapshot {
   /** Rendered host, assigned by the item ref before registration when available. */
   el: HTMLElement | null
-  /** Current unique selection key; read when constructing navigation and item parts. */
-  value: () => string
-  /** Current local disabled flag, separate from group disabled state. */
-  disabled: () => boolean
-  /** Current core host semantics inferred from the item as prop. */
-  host: () => ToggleHost
 }
 
 /** Registration and reactive part access provided to group items. */
 export interface ToggleGroupContextValue {
-  /** Adds an item in DOM order and returns idempotent removal. Call once per mounted item and clean up on disposal. */
-  register: (entry: ToggleGroupEntry) => () => void
-  /** Computes current toggle/navigation attributes and handlers for the entry value. */
-  part: (entry: ToggleGroupEntry) => AnyPart
+  /** Adds an item in DOM order. Updates keep its identity and position, and disposal removes that identity. The server stores nothing. */
+  register: (
+    entry: ToggleGroupEntry,
+    snapshot: ToggleGroupSnapshot
+  ) => Registration<ToggleGroupSnapshot>
+  /** Computes current toggle/navigation attributes and handlers. Pass the item's own current state, which stands in until the entry registers. */
+  part: (entry: ToggleGroupEntry, snapshot: ToggleGroupSnapshot) => AnyPart
   /** Current group-level disabled state; items OR this with their local flag. */
   disabled: () => boolean
 }

@@ -19,16 +19,22 @@ import { MenuContent } from '../menu/content'
 import type { MenuContentProps } from '../menu/content'
 import { MenuContext, useMenu } from '../menu/context'
 import type { MenuContextValue, MenuTriggerEntry } from '../menu/context'
+import { createRegistration } from '../internal/registration'
 import { spread } from '../spread'
 
+/**
+ * One top-level menu. The bar and its sibling menus read `value` and the trigger's `id` and
+ * `disabled` in their own computations, so these return published snapshots, never props.
+ */
 interface Entry {
-  value: string
+  value(): string
   menu: MenuContextValue
   trigger?: MenuTriggerEntry
 }
 interface BarContext {
   value(): string | undefined
-  register(entry: Entry): () => void
+  /** Adds a menu once its trigger renders. Cleanup does nothing after another trigger took over the menu. */
+  register(entry: Entry, trigger: MenuTriggerEntry): () => void
   activate(entry: Entry | undefined, edge?: 'first' | 'last' | 'content'): void
   change(value: string | undefined): void
   /** Whether a menu is closing because another one was requested. */
@@ -94,7 +100,7 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
   }
   let switching = false
   function activate(entry: Entry | undefined, edge: 'first' | 'last' | 'content' = 'first') {
-    const previous = entries().find((item) => item.value === value())
+    const previous = entries().find((item) => item.value() === value())
     if (previous && previous !== entry) {
       previous.menu.resetChildren()
       if (!entry) {
@@ -124,7 +130,7 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
     menubar({
       items: entries(),
       active: active(),
-      value: entries().find((entry) => entry.value === value()),
+      value: entries().find((entry) => entry.value() === value()),
       disabled: (entry: Entry) => !entry.trigger || entry.trigger.disabled(),
       textValue: (entry: Entry) => entry.trigger?.element?.textContent ?? '',
       orientation: props.orientation,
@@ -149,17 +155,24 @@ export function MenubarRoot<T extends ValidComponent = 'div'>(props: MenubarProp
     engine,
     focus,
     dir: () => props.dir ?? 'ltr',
-    register(entry) {
-      registered = [...registered, entry]
+    register(entry, trigger) {
+      entry.trigger = trigger
+      // A new array also makes the engine read a replacement trigger.
+      registered = registered.includes(entry) ? [...registered] : [...registered, entry]
       if (!isServer) setEntries(registered)
       return () => {
+        if (entry.trigger !== trigger) return
         registered = registered.filter((item) => item !== entry)
         if (isServer) return
         setEntries(registered)
         // Removing an uncontrolled open menu ends the session. Otherwise the
         // next arrow movement treats its stale identity as an open popup.
-        if (untrack(() => props.value === undefined && internal() === entry.value))
-          setInternal(null)
+        // A replacement registered under the same value keeps it.
+        untrack(() => {
+          const closing = entry.value()
+          if (props.value !== undefined || internal() !== closing) return
+          if (!registered.some((item) => item.value() === closing)) setInternal(null)
+        })
       }
     },
     move(entry, event) {
@@ -198,19 +211,24 @@ export function MenubarMenu(props: MenubarMenuProps): JSX.Element {
     'value',
     'onOpenChange'
   )
+  // Trigger cleanup asks whether the menu is open, when props.value may already be stale.
+  const open = createMemo(() => bar.value() === props.value)
   function Bridge(): JSX.Element {
     const menu = useMenu('Menubar.Menu')
-    const entry: Entry = {
-      get value() {
-        return props.value
-      },
-      menu,
-    }
+    const [value, setValue] = createSignal(untrack(() => props.value))
+    const entry: Entry = { value, menu }
+    createRegistration(
+      () => props.value,
+      (first) => {
+        if (!isServer) setValue(first)
+        return { update: setValue, dispose() {} }
+      }
+    )
     const context: MenuContextValue = {
       ...menu,
       siblingTriggers: () => bar.siblings(entry),
       // The menu that replaces this one takes focus instead of the trigger.
-      restore: () => menu.restore() && (bar.value() === undefined || bar.value() === props.value),
+      restore: () => menu.restore() && (bar.value() === undefined || bar.value() === value()),
     }
     const children = createMemo(() => (
       <MenuContext value={context}>
@@ -223,7 +241,7 @@ export function MenubarMenu(props: MenubarMenuProps): JSX.Element {
     <MenuRoot
       {...rest}
       dir={props.dir ?? bar.dir()}
-      open={bar.value() === props.value}
+      open={open()}
       onOpenChange={(open) => {
         if (open || !bar.switching()) bar.change(open ? props.value : undefined)
         props.onOpenChange?.(open)
@@ -252,14 +270,29 @@ export function MenubarTrigger<T extends ValidComponent = 'button'>(
   if (!entry) throw new Error('Menubar.Trigger must be rendered inside Menubar.Menu')
   const own = props as MenubarTriggerProps<'button'>
   const id = createUniqueId()
+  const currentId = () => (typeof own.id === 'string' ? own.id : id)
+  const [publishedId, setPublishedId] = createSignal(untrack(currentId))
+  const [disabled, setDisabled] = createSignal(untrack(() => booleanAttribute(own.disabled)))
   const trigger: MenuTriggerEntry = {
-    id: () => (typeof own.id === 'string' ? own.id : id),
-    disabled: () => booleanAttribute(own.disabled),
+    id: publishedId,
+    disabled,
     payload: () => undefined,
   }
-  entry.trigger = trigger
+  // Registering while rendering gives the first render its tab stop and SSR its associations.
   onCleanup(entry.menu.registerTrigger(trigger))
-  onCleanup(bar.register(entry))
+  onCleanup(bar.register(entry, trigger))
+  const publish = (next: { id: string; disabled: boolean }) => {
+    if (isServer) return
+    setPublishedId(next.id)
+    setDisabled(next.disabled)
+  }
+  createRegistration(
+    () => ({ id: currentId(), disabled: booleanAttribute(own.disabled) }),
+    (first) => {
+      publish(first)
+      return { update: publish, dispose() {} }
+    }
+  )
   const rest = omit(props as Record<string, unknown>, 'as', 'children', 'ref', 'disabled')
   const part = () => {
     const shared = bar.engine().parts.trigger(entry)
@@ -267,7 +300,7 @@ export function MenubarTrigger<T extends ValidComponent = 'button'>(
       ...shared,
       attrs: {
         ...shared.attrs,
-        id: trigger.id(),
+        id: currentId(),
         'aria-controls': entry.menu.association('aria-controls', () =>
           entry.menu.open() ? entry.menu.contentId() : undefined
         ),
@@ -279,7 +312,7 @@ export function MenubarTrigger<T extends ValidComponent = 'button'>(
           bar.focus(entry)
         },
         pointerenter() {
-          if (bar.value() !== undefined && bar.value() !== entry.value && !trigger.disabled())
+          if (bar.value() !== undefined && bar.value() !== entry.value() && !trigger.disabled())
             bar.activate(entry, 'content')
         },
       },

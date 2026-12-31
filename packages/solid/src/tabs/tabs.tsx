@@ -101,8 +101,8 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   const [focused, setFocused] = createSignal<string>()
   const [internal, setInternal] = createSignal(untrack(() => own.defaultValue))
   const [ambient, setAmbient] = createSignal<CompositeDirection>('ltr')
-  const [claimed, setClaimed] = createSignal<Record<string, string>>({})
-  const serverClaimed: Record<string, string> = {}
+  const [panelIds, setPanelIds] = createSignal<Record<string, string>>({})
+  const serverIds: Record<string, string> = {}
   const [focusable, setFocusable] = createSignal<Record<string, boolean>>({})
 
   const base = createUniqueId()
@@ -118,9 +118,15 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   }
   const generatedId = (part: 'tab' | 'panel', value: string) =>
     `${base}-${part}-${ordinalOf(value)}`
-  /** Uses a retained author claim before the generated part ID. */
-  const idFor = (part: 'tab' | 'panel', value: string) =>
-    (isServer ? serverClaimed : claimed())[`${part}:${value}`] ?? generatedId(part, value)
+  /** Uses an author ID before the generated one. The server keeps those of tabs that streamed. */
+  const idFor = (part: 'tab' | 'panel', value: string) => {
+    const authored = isServer
+      ? serverIds[`${part}:${value}`]
+      : part === 'tab'
+        ? entryOf(value)?.id
+        : panelIds()[value]
+    return authored ?? generatedId(part, value)
+  }
 
   const orientation = () => own.orientation ?? 'horizontal'
   const direction = () => own.dir ?? ambient()
@@ -134,19 +140,25 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   // Until a first tab hydrates, keep showing the panel the server chose without any tab.
   let awaitingTabs = isHydrating()
   const items = createMemo(() => {
-    const values = entries().map((entry) => entry.value())
+    const values = entries().map((entry) => entry.value)
     const selected = current()
     return !values.length && awaitingTabs && selected !== undefined ? [selected] : values
   })
+  // Every panel looks up its tab ID. Index once per published list, retaining the first match.
+  const byValue = createMemo(() => {
+    const index = new Map<string, TabEntry>()
+    for (const entry of entries()) if (!index.has(entry.value)) index.set(entry.value, entry)
+    return index
+  })
   const entryOf = (value: string) =>
-    (isServer ? registered : entries()).find((entry) => entry.value() === value)
+    isServer ? registered.find((entry) => entry.value === value) : byValue().get(value)
 
   /** Filters disabled entries only without an explicit selection, and includes that selection before its tab registers. */
   const serverItems = () => {
     const selected = current()
     const values = registered
-      .filter((entry) => selected !== undefined || !entry.disabled())
-      .map((entry) => entry.value())
+      .filter((entry) => selected !== undefined || !(disabled() || entry.disabled))
+      .map((entry) => entry.value)
     if (selected !== undefined && !values.includes(selected)) values.push(selected)
     return values
   }
@@ -159,7 +171,7 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
       },
       value: current(),
       active: focused(),
-      disabled: (value) => disabled() || (entryOf(value)?.disabled() ?? false),
+      disabled: (value) => disabled() || (entryOf(value)?.disabled ?? false),
       panelFocusable: (value) => focusable()[value] ?? false,
       orientation: orientation(),
       direction: direction(),
@@ -196,28 +208,43 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
       })
     return { ...part, attrs: attrs as AnyPart['attrs'] }
   }
+  /** Records an author ID during SSR and points references already serialized at it. */
+  const claimServerId = (part: 'tab' | 'panel', value: string, id: string) => {
+    if (!associations) return
+    serverIds[`${part}:${value}`] = id
+    const reference = part === 'tab' ? 'aria-labelledby' : 'aria-controls'
+    associations.replaceGeneratedId(reference, generatedId(part, value), () => id)
+  }
+  /** Replaces the registry, which is a plain array on the server. */
+  const publish = (next: TabEntry[]) => {
+    registered = next
+    if (!isServer) setEntries(next)
+  }
   /** Sorts on addition and removes by identity; the root observer handles retained host moves. */
-  const register = (entry: TabEntry) => {
-    registered = [...registered, entry].sort(byDomOrder)
+  const register: TabsContextValue['register'] = (entry, snapshot) => {
+    Object.assign(entry, snapshot)
+    entry.registered = true
     awaitingTabs = false
-    if (!isServer) setEntries(registered)
-    return () => {
-      registered = registered.filter((other) => other !== entry)
-      if (!isServer) setEntries(registered)
+    if (entry.id !== undefined) claimServerId('tab', entry.value, entry.id)
+    publish([...registered, entry].sort(byDomOrder))
+    return {
+      update(next) {
+        Object.assign(entry, next)
+        publish([...registered])
+      },
+      dispose: () => publish(registered.filter((other) => other !== entry)),
     }
   }
 
   const context: TabsContextValue = {
     register,
-    claimId(part, value, id) {
-      const key = `${part}:${value}`
-      if (!associations) {
-        setClaimed((prev) => ({ ...prev, [key]: id }))
-        return
-      }
-      serverClaimed[key] = id
-      const reference = part === 'tab' ? 'aria-labelledby' : 'aria-controls'
-      associations.replaceGeneratedId(reference, generatedId(part, value), () => id)
+    published(entry) {
+      if (!isServer) entries()
+      return entry.registered ? entry : undefined
+    },
+    claimPanelId(value, id) {
+      if (isServer) claimServerId('panel', value, id)
+      else setPanelIds((prev) => ({ ...prev, [value]: id }))
     },
     probePanel: (value, next) =>
       setFocusable((prev) => (prev[value] === next ? prev : { ...prev, [value]: next })),
@@ -255,8 +282,7 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     const observer = new MutationObserver(() => {
       const ordered = [...registered].sort(byDomOrder)
       if (ordered.some((entry, index) => entry !== registered[index])) {
-        registered = ordered
-        setEntries(registered)
+        publish(ordered)
       }
     })
     observer.observe(el, { childList: true, subtree: true })
@@ -272,7 +298,7 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   // A selection without a tab falls back as it does in the client. With no tabs at all,
   // they may still be streaming, so the selection stands.
   if (isServer && registered.length) {
-    const values = registered.map((entry) => entry.value())
+    const values = registered.map((entry) => entry.value)
     served = untrack(() => build(values).state.value)
   }
   finished = true

@@ -1,6 +1,8 @@
 import { setRef } from './host'
+import type { Registration } from './registration'
 import { onTeardown } from './teardown'
 import { createFloatingLayer } from '@xenon-ui/dom/floating-layer'
+import { isServer } from '@solidjs/web'
 import type { ComponentProps, JSX } from '@solidjs/web'
 import {
   Show,
@@ -191,4 +193,71 @@ export function SelectionPopup(props: SelectionPopupProps): JSX.Element {
       <Mounted />
     </Show>
   )
+}
+
+/** Plain values one rendered option publishes to its selection root. */
+export interface OptionSnapshot {
+  /** Root metadata identity the option currently renders. */
+  value: string
+  /** Author ID, or undefined while the option uses its generated ID. */
+  id: string | undefined
+}
+/** Rendered options, looked up by their current value. */
+export interface OptionIds {
+  /** Tracked snapshot of the latest option to claim a value, or undefined when none renders it. */
+  get(value: string): OptionSnapshot | undefined
+  /** Adds one rendered option; its value and ID change together. */
+  register(snapshot: OptionSnapshot): Registration<OptionSnapshot>
+}
+/**
+ * Creates the option ID registry of one selection root.
+ *
+ * @remarks
+ * Options can share a value while they swap values or replace each other, so each value
+ * keeps every claim in order. Dropping one claim never drops another option's ID.
+ */
+export function createOptionIds(): OptionIds {
+  const [revision, setRevision] = createSignal(0, { ownedWrite: true })
+  const claims = new Map<string, { snapshot: OptionSnapshot }[]>()
+  const invalidate = () => {
+    if (!isServer) setRevision((n) => n + 1)
+  }
+  return {
+    get(value) {
+      revision()
+      return claims.get(value)?.at(-1)?.snapshot
+    },
+    register(snapshot) {
+      const claim = { snapshot }
+      const add = () => {
+        const { value } = claim.snapshot
+        const shared = claims.get(value)
+        if (shared) shared.push(claim)
+        else claims.set(value, [claim])
+      }
+      const remove = () => {
+        const { value } = claim.snapshot
+        const rest = claims.get(value)?.filter((other) => other !== claim)
+        if (rest?.length) claims.set(value, rest)
+        else claims.delete(value)
+      }
+      add()
+      invalidate()
+      return {
+        update(next) {
+          if (next.value === claim.snapshot.value) claim.snapshot = next
+          else {
+            remove()
+            claim.snapshot = next
+            add()
+          }
+          invalidate()
+        },
+        dispose() {
+          remove()
+          invalidate()
+        },
+      }
+    },
+  }
 }

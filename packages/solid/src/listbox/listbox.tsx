@@ -19,6 +19,8 @@ import {
 import { serverAssociations } from '../field/server-associations'
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
+import { createRegistration } from '../internal/registration'
+import type { Registration } from '../internal/registration'
 import { createTypeaheadBuffer } from '../internal/typeahead-buffer'
 import { spread } from '../spread'
 import { VirtualList, useVirtualList } from '../virtual-list/virtual-list'
@@ -105,25 +107,37 @@ export type ListboxItemProps<T extends ValidComponent = 'div'> = Omit<
     /** Option host; defaults to div. */
     as?: T
   }
-/** Registered option with live metadata and its current focus target. */
-interface Entry {
+/** Plain values a mounted option publishes to the root. */
+interface ItemSnapshot {
+  /** Selection identity. */
+  value: string
+  /** Exclusion state. */
+  disabled: boolean
+  /** Author label. Without one, typeahead reads the host's text when it searches. */
+  textValue: string | undefined
+}
+/** Current focus target of an option, and the state the root holds for it. */
+interface ItemHost {
   /** Actual host, available after rendering. */
   el?: HTMLElement
-  /** Live selection identity. */
-  value(): string
-  /** Live exclusion state. */
-  disabled(): boolean
-  /** Live searchable label. */
-  text(): string
+  /** Selection identity last published to the root; undefined until the option registers. */
+  value?: string
 }
+/** Registered option. The entry keeps its identity while its snapshot changes. */
+interface Entry {
+  snapshot: ItemSnapshot
+  readonly host: ItemHost
+}
+const order = (a: Entry, b: Entry) =>
+  a.host.el && b.host.el ? (a.host.el.compareDocumentPosition(b.host.el) & 4 ? -1 : 1) : 0
 /** Root-owned engine and option registration. */
 interface ContextValue {
   /** Current core snapshot. */
   engine(): ReturnType<typeof listbox>
-  /** Registers an option and returns its cleanup. */
-  register(entry: Entry): () => void
-  /** Registers an option during server rendering, where effects never run. */
-  registerServer(entry: Entry): void
+  /** Registers an option, in DOM order on the client and render order on the server. */
+  register(snapshot: ItemSnapshot, host: ItemHost): Registration<ItemSnapshot>
+  /** Reads an option's published value, tracking the registry; undefined until it registers. */
+  published(host: ItemHost): string | undefined
   /** Semantics and handlers of one option. */
   item(value: string): AnyPart
   /** Whether pointerdown must preserve an external focus owner. */
@@ -175,8 +189,18 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
   let focusing = false
   /** Options rendered on the server by value, in render order. */
   const rendered = new Map<string, Entry>()
-  const entryFor = (key: string) =>
-    isServer ? rendered.get(key) : entries().find((entry) => entry.value() === key)
+  /** Mounted options by value. The first of a repeated value wins. */
+  const byValue = createMemo(() => {
+    const index = new Map<string, Entry>()
+    for (const entry of entries())
+      if (!index.has(entry.snapshot.value)) index.set(entry.snapshot.value, entry)
+    return index
+  })
+  const entryFor = (key: string) => (isServer ? rendered : byValue()).get(key)
+  const textFor = (key: string) => {
+    const entry = entryFor(key)
+    return entry?.snapshot.textValue ?? entry?.host.el?.textContent ?? key
+  }
   const virtual = untrack(() => own.virtual)
   const [list, setList] = createSignal<VirtualListContextValue | undefined>(undefined, {
     ownedWrite: true,
@@ -198,7 +222,7 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       if (previous !== next) own.onActiveChange?.(next)
       if (own.virtualFocus) return
       if (!virtual) {
-        entryFor(next)?.el?.focus({ preventScroll: true })
+        entryFor(next)?.host.el?.focus({ preventScroll: true })
         return
       }
       const row = rows.get(next)
@@ -226,9 +250,8 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       virtualFocus: own.virtualFocus,
       id: own.id ?? base,
       isItemDisabled: (key) =>
-        own.items ? !!data().get(key)?.disabled : (entryFor(key)?.disabled() ?? false),
-      textValue: (key) =>
-        own.items ? (data().get(key)?.textValue ?? key) : (entryFor(key)?.text() ?? key),
+        own.items ? !!data().get(key)?.disabled : (entryFor(key)?.snapshot.disabled ?? false),
+      textValue: (key) => (own.items ? (data().get(key)?.textValue ?? key) : textFor(key)),
       search: typeahead.search(),
       anchorValue: anchor(),
       onAnchorChange: setAnchor,
@@ -240,7 +263,11 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       onSearchChange: typeahead.update,
     })
   const engine = createMemo(() =>
-    build(own.items ? own.items.map((item) => item.value) : entries().map((entry) => entry.value()))
+    build(
+      own.items
+        ? own.items.map((item) => item.value)
+        : entries().map((entry) => entry.snapshot.value)
+    )
   )
   // The server memo runs before any option registers, so without items data the root
   // defers the attributes that depend on its options until they have rendered.
@@ -282,18 +309,32 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
   const context: ContextValue = {
     engine,
     virtualFocus: () => own.virtualFocus ?? false,
-    register(entry) {
-      registered = [...registered, entry].sort((a, b) =>
-        a.el && b.el ? (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1) : 0
-      )
-      setEntries(registered)
-      return () => {
-        registered = registered.filter((other) => other !== entry)
-        setEntries(registered)
+    register(snapshot, host) {
+      const entry: Entry = { snapshot, host }
+      host.value = snapshot.value
+      if (isServer) {
+        // Rendered options stay for the whole request. A retried boundary creates its
+        // options again, and replacing them in the map keeps their render order.
+        rendered.set(snapshot.value, entry)
+        return { update() {}, dispose() {} }
+      }
+      const publish = (next: Entry[]) => {
+        registered = next
+        setEntries(next)
+      }
+      publish([...registered, entry].sort(order))
+      return {
+        update(next) {
+          entry.snapshot = next
+          host.value = next.value
+          publish([...registered])
+        },
+        dispose: () => publish(registered.filter((other) => other !== entry)),
       }
     },
-    registerServer(entry) {
-      rendered.set(entry.value(), entry)
+    published(host) {
+      if (!isServer) entries()
+      return host.value
     },
     item: (value) => (associations ? serverItem(value) : engine().parts.item(value)),
   }
@@ -305,9 +346,7 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
     setAmbient(direction === 'rtl' ? 'rtl' : 'ltr')
     if (!host) return
     const observer = new MutationObserver(() => {
-      const ordered = [...registered].sort((a, b) =>
-        a.el && b.el ? (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1) : 0
-      )
+      const ordered = [...registered].sort(order)
       if (ordered.some((entry, index) => entry !== registered[index])) {
         registered = ordered
         setEntries(registered)
@@ -426,22 +465,30 @@ export function ListboxItem<T extends ValidComponent = 'div'>(
     'children'
   )
   const children = createMemo(() => props.children as JSX.Element)
-  const entry: Entry = {
-    value: () => own.value,
-    disabled: () => booleanAttribute(own.disabled),
-    text: () => own.textValue ?? entry.el?.textContent ?? own.value,
-  }
-  if (isServer) context.registerServer(entry)
+  const host: ItemHost = {}
+  createRegistration<ItemSnapshot>(
+    () => ({
+      value: own.value,
+      disabled: booleanAttribute(own.disabled),
+      textValue: own.textValue,
+    }),
+    (snapshot) => context.register(snapshot, host)
+  )
+  // The root's part follows the published value, so render from that too. Reading the prop
+  // as well would render each change twice, first against the root's old options. Keeping
+  // the last value once registered stops the prop from rerunning the host.
+  const initial = createMemo<string | undefined>((last) =>
+    host.value === undefined ? own.value : last
+  )
   // A streamed shell can mark the wrong option active while an earlier one is suspended.
   // Solid records attributes without writing them during hydration, so read values that
   // differ from every settled one until then, and the change is written.
   const [hydrating, setHydrating] = createSignal(isHydrating())
   onSettled(() => {
     setHydrating(false)
-    return context.register(entry)
   })
   const part = () => {
-    const core = context.item(own.value)
+    const core = context.item(context.published(host) ?? initial()!)
     return {
       ...core,
       attrs: hydrating()
@@ -459,7 +506,7 @@ export function ListboxItem<T extends ValidComponent = 'div'>(
   return (
     <Host
       ref={(node: HTMLElement) => {
-        entry.el = node
+        host.el = node
         setRef(() => own.ref, node)
       }}
       {...spread(part(), { ...rest })}

@@ -20,6 +20,8 @@ import {
   untrack,
   useContext,
 } from 'solid-js'
+import { createRegistration } from '../internal/registration'
+import type { Registration } from '../internal/registration'
 import { spread } from '../spread'
 import { serverAttributes } from '../internal/server-attributes'
 
@@ -52,14 +54,27 @@ export interface ResizableHandleProps extends Omit<JSX.IntrinsicElements['div'],
   /** Stable zero-based primary panel position, read once on mount. */
   index: number
 }
+/** One panel's hold on an index. */
+interface PanelSlot {
+  /** False once the panel is disposed. */
+  live: boolean
+  /** Whether the panel has published its constraints. */
+  published: boolean
+  /** Last published constraints, or those of the panel it replaces. */
+  options: ResizablePanelOptions | undefined
+}
 /** Root-owned registry and interaction coordination. */
 interface Context {
   /** Stable generated ID prefix. */
   id: string
   /** Current normalized controller. */
   result(): ResizableResult
-  /** Register live panel attributes; disposal removes the same registration. */
-  register(index: number, read: () => ResizablePanelOptions): () => void
+  /**
+   * Take a panel index while rendering, so the count is right at once and panels that mount
+   * together with the same index throw there. Taking a mounted panel's index throws on the
+   * first update unless that panel has left. Disposal is idempotent.
+   */
+  claim(index: number): Registration<ResizablePanelOptions>
   /** Request an accepted change. */
   change(sizes: number[]): void
   /** Finish keyboard or pointer requests. */
@@ -110,7 +125,7 @@ function ResizableRoot(props: ResizableProps): JSX.Element {
   const [direction, setDirection] = createSignal<'ltr' | 'rtl'>('ltr')
   const [dragging, setDragging] = createSignal<number | undefined>(undefined, { ownedWrite: true })
   const [version, setVersion] = createSignal(0, { ownedWrite: true })
-  const registry = new Map<number, () => ResizablePanelOptions>()
+  const registry = new Map<number, PanelSlot>()
   let revision = 0
   let root: HTMLDivElement | undefined
   let cleanupDrag: (() => void) | undefined
@@ -123,7 +138,7 @@ function ResizableRoot(props: ResizableProps): JSX.Element {
     )
     return Array.from(
       { length: Math.min(1000, Math.max(2, Number.isFinite(count) ? Math.floor(count) : 2)) },
-      (_, index) => registry.get(index)?.() ?? { id: `${id}-panel-${index}` }
+      (_, index) => registry.get(index)?.options ?? { id: `${id}-panel-${index}` }
     )
   }
   const compute = () =>
@@ -185,18 +200,38 @@ function ResizableRoot(props: ResizableProps): JSX.Element {
     commit,
     cancel,
     dragging,
-    register: (index, read) => {
+    claim: (index) => {
       if (!Number.isInteger(index) || index < 0 || index >= 1000)
         throw new Error('Resizable.Panel index must be an integer from 0 to 999')
-      if (registry.has(index)) throw new Error(`Duplicate Resizable.Panel index ${index}`)
-      registry.set(index, read)
+      const fail = () => {
+        throw new Error(`Duplicate Resizable.Panel index ${index}`)
+      }
+      const previous = registry.get(index)
+      // Solid creates a replacement before disposing the mounted panel it replaces.
+      if (previous && (isServer || !previous.published)) fail()
+      const panel: PanelSlot = { live: true, published: false, options: previous?.options }
+      registry.set(index, panel)
       if (!isServer) setVersion(++revision)
-      return () => {
-        registry.delete(index)
-        if (!isServer) {
-          cancel()
-          setVersion(++revision)
-        }
+      return {
+        update: (options) => {
+          // A panel being replaced is gone by the first effect of its replacement.
+          if (!panel.published && previous?.live) fail()
+          panel.published = true
+          panel.options = options
+          if (!isServer) setVersion(++revision)
+        },
+        dispose: () => {
+          if (!panel.live) return
+          panel.live = false
+          if (registry.get(index) === panel) {
+            if (previous?.live) registry.set(index, previous)
+            else registry.delete(index)
+          }
+          if (!isServer) {
+            cancel()
+            setVersion(++revision)
+          }
+        },
       }
     },
     start: (event, index, handle) => {
@@ -286,20 +321,23 @@ function ResizablePanel(props: ResizablePanelProps): JSX.Element {
   const context = useResizable()
   const index = untrack(() => props.index)
   const id = () => (typeof props.id === 'string' ? props.id : `${context.id}-panel-${index}`)
-  onCleanup(
-    untrack(() =>
-      // The root reads this retained accessor inside its controller memo.
-      // eslint-disable-next-line solid/reactivity
-      context.register(index, () => ({
-        id: id(),
-        minSize: props.minSize,
-        maxSize: props.maxSize,
-        collapsible: props.collapsible,
-        label: typeof props['aria-label'] === 'string' ? props['aria-label'] : undefined,
-        labelledBy:
-          typeof props['aria-labelledby'] === 'string' ? props['aria-labelledby'] : undefined,
-      }))
-    )
+  const claim = context.claim(index)
+  // A panel can leave before its first effect, when the registration has nothing to dispose.
+  onCleanup(claim.dispose)
+  createRegistration<ResizablePanelOptions>(
+    () => ({
+      id: id(),
+      minSize: props.minSize,
+      maxSize: props.maxSize,
+      collapsible: props.collapsible,
+      label: typeof props['aria-label'] === 'string' ? props['aria-label'] : undefined,
+      labelledBy:
+        typeof props['aria-labelledby'] === 'string' ? props['aria-labelledby'] : undefined,
+    }),
+    (options) => {
+      claim.update(options)
+      return claim
+    }
   )
   const rest = omit(props, 'children', 'index', 'minSize', 'maxSize', 'collapsible', 'style')
   const size = () => context.result().state.sizes[index] ?? 0
