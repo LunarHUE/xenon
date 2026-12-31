@@ -1,5 +1,5 @@
 import { isServer } from '@solidjs/web'
-import { createEffect, onCleanup, untrack } from 'solid-js'
+import { createEffect, createOwner, onCleanup, runWithOwner, untrack } from 'solid-js'
 
 /** One child's record in a parent's registry. The same record lasts for the child's lifetime. */
 export interface Registration<T> {
@@ -40,8 +40,8 @@ function sameSnapshot(a: unknown, b: unknown): boolean {
  * - `dispose` runs at most once, and only after `register`. It can run inside a parent
  *   computation, so signals it writes need `ownedWrite: true`.
  * - The server runs no effects. It calls `register` at once and never `update`, so the
- *   registry must use plain storage there. The effect is still created on both sides
- *   because it takes a slot in Solid's hydration keys.
+ *   registry must use plain storage there. The server creates a matching owner
+ *   to preserve the client effect’s hydration key.
  */
 export function createRegistration<T>(
   read: () => T,
@@ -55,14 +55,10 @@ export function createRegistration<T>(
     last?.registration.dispose()
   })
   if (isServer) {
-    untrack(() => {
-      const snapshot = read()
-      current = { registration: register(snapshot), snapshot }
-    })
-    createEffect(
-      () => undefined,
-      () => {}
-    )
+    // Compiled prop getters can create memos. Reading under an owner of its own takes the
+    // one slot the client's effect takes, and keeps those memos out of the child's keys.
+    const snapshot = runWithOwner(createOwner(), () => untrack(read))
+    current = { registration: untrack(() => register(snapshot)), snapshot }
     return
   }
   createEffect(read, (snapshot) => {
