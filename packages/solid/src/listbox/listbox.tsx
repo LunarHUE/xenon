@@ -116,10 +116,12 @@ interface ItemSnapshot {
   /** Author label. Without one, typeahead reads the host's text when it searches. */
   textValue: string | undefined
 }
-/** Current focus target of an option. */
+/** Current focus target of an option, and the state the root holds for it. */
 interface ItemHost {
   /** Actual host, available after rendering. */
   el?: HTMLElement
+  /** Selection identity last published to the root; undefined until the option registers. */
+  value?: string
 }
 /** Registered option. The entry keeps its identity while its snapshot changes. */
 interface Entry {
@@ -134,6 +136,8 @@ interface ContextValue {
   engine(): ReturnType<typeof listbox>
   /** Registers an option, in DOM order on the client and render order on the server. */
   register(snapshot: ItemSnapshot, host: ItemHost): Registration<ItemSnapshot>
+  /** Reads an option's published value, tracking the registry; undefined until it registers. */
+  published(host: ItemHost): string | undefined
   /** Semantics and handlers of one option. */
   item(value: string): AnyPart
   /** Whether pointerdown must preserve an external focus owner. */
@@ -307,6 +311,7 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
     virtualFocus: () => own.virtualFocus ?? false,
     register(snapshot, host) {
       const entry: Entry = { snapshot, host }
+      host.value = snapshot.value
       if (isServer) {
         // Rendered options stay for the whole request. A retried boundary creates its
         // options again, and replacing them in the map keeps their render order.
@@ -321,10 +326,15 @@ export function ListboxRoot<T extends ValidComponent = 'div'>(props: ListboxProp
       return {
         update(next) {
           entry.snapshot = next
+          host.value = next.value
           publish([...registered])
         },
         dispose: () => publish(registered.filter((other) => other !== entry)),
       }
+    },
+    published(host) {
+      if (!isServer) entries()
+      return host.value
     },
     item: (value) => (associations ? serverItem(value) : engine().parts.item(value)),
   }
@@ -464,6 +474,12 @@ export function ListboxItem<T extends ValidComponent = 'div'>(
     }),
     (snapshot) => context.register(snapshot, host)
   )
+  // The root's part follows the published value, so render from that too. Reading the prop
+  // as well would render each change twice, first against the root's old options. Keeping
+  // the last value once registered stops the prop from rerunning the host.
+  const initial = createMemo<string | undefined>((last) =>
+    host.value === undefined ? own.value : last
+  )
   // A streamed shell can mark the wrong option active while an earlier one is suspended.
   // Solid records attributes without writing them during hydration, so read values that
   // differ from every settled one until then, and the change is written.
@@ -472,7 +488,7 @@ export function ListboxItem<T extends ValidComponent = 'div'>(
     setHydrating(false)
   })
   const part = () => {
-    const core = context.item(own.value)
+    const core = context.item(context.published(host) ?? initial()!)
     return {
       ...core,
       attrs: hydrating()

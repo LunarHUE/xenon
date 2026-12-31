@@ -18,12 +18,16 @@ export interface TabSnapshot {
 export interface TabEntry extends TabSnapshot {
   /** Forwarded host used for DOM ordering and deferred focus; null before the ref runs. */
   el: HTMLElement | null
+  /** Whether the root holds this entry's state. Until then the tab renders from its own props. */
+  registered: boolean
 }
 
 /** Shared registries, ID overrides, and reactive core parts for Tabs descendants. */
 export interface TabsContextValue {
   /** Adds an entry and sorts known hosts by DOM order. Updates keep its identity and position, and disposal removes that identity. Server registration uses a plain array. */
   register: (entry: TabEntry, snapshot: TabSnapshot) => Registration<TabSnapshot>
+  /** Reads a tab's published state, tracking the registry; undefined until it registers. */
+  published: (entry: TabEntry) => TabSnapshot | undefined
   /** Stores a panel's author ID, replacing any prior claim. Claims persist until root disposal; there is no release operation. */
   claimPanelId: (value: string, id: string) => void
   /** Records whether a panel has a qualifying descendant; identical results do not publish a new map. Values persist after panel cleanup. */

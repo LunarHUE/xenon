@@ -1,5 +1,6 @@
 import { cleanup, render } from '@solidjs/testing-library'
-import { Show, createSignal, flush } from 'solid-js'
+import { OBSERVE, Show, createSignal, flush } from 'solid-js'
+import { attribution } from 'solid-js/attribution'
 import { afterEach, expect, test } from 'vitest'
 
 import { Tabs } from './tabs'
@@ -87,4 +88,40 @@ test('keyboard navigation follows disabled changes on a tab and the root', () =>
   setRoot(true)
   flush()
   for (const id of ['a', 'b', 'c']) expect(get(id)).toHaveAttribute('data-disabled', '')
+})
+
+test('a tab renders a changed disabled state, value or ID once, with the root state', () => {
+  // EFFECT_RELAY_TEAR comes from Solid's attribution engine, so this test turns it on.
+  const stop = attribution.enable({ log: false })
+  const [disabled, setDisabled] = createSignal(true)
+  const [value, setValue] = createSignal('b')
+  const [id, setId] = createSignal('first')
+  render(() => (
+    <Tabs>
+      <Tabs.List>
+        <Tabs.Tab value="a" />
+        <Tabs.Tab value={value()} disabled={disabled()} id={id()} data-testid="tab" />
+      </Tabs.List>
+      <Tabs.Panel value="c" data-testid="panel" />
+    </Tabs>
+  ))
+  flush()
+  const capture = OBSERVE!.diagnostics.capture()
+  try {
+    setDisabled(false)
+    flush()
+    expect(get('tab')).toBeEnabled()
+    expect(get('tab')).not.toHaveAttribute('data-disabled')
+    setValue('c')
+    flush()
+    expect(get('tab')).toHaveAttribute('aria-controls', get('panel').id)
+    setId('second')
+    flush()
+    expect(get('tab')).toHaveAttribute('id', 'second')
+    expect(get('panel')).toHaveAttribute('aria-labelledby', 'second')
+  } finally {
+    stop()
+  }
+  const tears = capture.stop().filter((event) => event.code === 'EFFECT_RELAY_TEAR')
+  expect(tears.map((event) => event.message)).toEqual([])
 })

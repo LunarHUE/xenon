@@ -223,6 +223,7 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
   /** Sorts on addition and removes by identity; the root observer handles retained host moves. */
   const register: TabsContextValue['register'] = (entry, snapshot) => {
     Object.assign(entry, snapshot)
+    entry.registered = true
     awaitingTabs = false
     if (entry.id !== undefined) claimServerId('tab', entry.value, entry.id)
     publish([...registered, entry].sort(byDomOrder))
@@ -237,6 +238,10 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
 
   const context: TabsContextValue = {
     register,
+    published(entry) {
+      if (!isServer) entries()
+      return entry.registered ? entry : undefined
+    },
     claimPanelId(value, id) {
       if (isServer) claimServerId('panel', value, id)
       else setPanelIds((prev) => ({ ...prev, [value]: id }))

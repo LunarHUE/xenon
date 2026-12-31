@@ -1,5 +1,6 @@
 import { cleanup, render } from '@solidjs/testing-library'
-import { For, Show, createSignal, flush } from 'solid-js'
+import { For, OBSERVE, Show, createSignal, flush } from 'solid-js'
+import { attribution } from 'solid-js/attribution'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Listbox } from './listbox'
 
@@ -130,4 +131,27 @@ test('option lookup grows linearly with the number of options', async () => {
   const large = await measure(160)
   // Core still scans once per build for the selected option.
   expect(large).toBeLessThanOrEqual(small * 5 + 160)
+})
+
+test('an option renders a changed value once, with the root state', () => {
+  // EFFECT_RELAY_TEAR comes from Solid's attribution engine, so this test turns it on.
+  const stop = attribution.enable({ log: false })
+  const [value, setValue] = createSignal('b')
+  const view = render(() => (
+    <Listbox id="plans">
+      <Listbox.Item value="a">Apple</Listbox.Item>
+      <Listbox.Item value={value()}>Banana</Listbox.Item>
+    </Listbox>
+  ))
+  flush()
+  const capture = OBSERVE!.diagnostics.capture()
+  try {
+    setValue('c')
+    flush()
+    expect(view.getByText('Banana')).toHaveAttribute('data-value', 'c')
+  } finally {
+    stop()
+  }
+  const tears = capture.stop().filter((event) => event.code === 'EFFECT_RELAY_TEAR')
+  expect(tears.map((event) => event.message)).toEqual([])
 })

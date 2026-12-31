@@ -6,7 +6,7 @@ import type { ComponentProps, JSX, ValidComponent } from '@solidjs/web'
 import { createMemo, createSignal, isHydrating, omit, onSettled } from 'solid-js'
 
 import { useTabs } from './context'
-import type { TabEntry } from './context'
+import type { TabEntry, TabSnapshot } from './context'
 import { hasFocusable } from './focusable'
 import { Button } from '../button'
 import type { ButtonProps } from '../button'
@@ -130,36 +130,50 @@ export function TabsList<T extends ValidComponent = 'div'>(props: TabsListProps<
  *
  * @remarks
  * Registers during SSR and in the first client effect, republishes when its value,
- * disabled state or ID changes, and unregisters on disposal. A supplied ID is forwarded
- * immediately and reaches the panel through that registration. Author handlers
+ * disabled state or ID changes, and unregisters on disposal. Once registered, the host
+ * renders that published state, so the tab and its panel change together. Author handlers
  * precede core handlers and can cancel navigation or selection. Disabled state is
  * inherited from the root and forwarded to Button after author-prop merging.
  * @throws If rendered outside Tabs.
  */
 export function TabsTab<T extends ValidComponent = 'button'>(props: TabsTabProps<T>): JSX.Element {
   const own = props as TabOwn & { as?: ValidComponent; id?: string }
-  const rest = omit(props as Record<string, unknown>, 'value', 'disabled', 'ref')
+  const rest = omit(props as Record<string, unknown>, 'value', 'disabled', 'id', 'ref')
   const context = useTabs('Tabs.Tab')
 
-  const disabled = () => context.disabled() || booleanAttribute(own.disabled)
-  const entry: TabEntry = { el: null, value: '', disabled: false, id: undefined }
+  const read = (): TabSnapshot => ({
+    value: own.value,
+    disabled: booleanAttribute(own.disabled),
+    id: own.id,
+  })
+  const entry: TabEntry = {
+    el: null,
+    registered: false,
+    value: '',
+    disabled: false,
+    id: undefined,
+  }
 
   const ref = (node: HTMLElement) => {
     entry.el = node
     setRef(() => own.ref, node)
   }
 
-  createRegistration(
-    () => ({ value: own.value, disabled: booleanAttribute(own.disabled), id: own.id }),
-    (snapshot) => context.register(entry, snapshot)
-  )
+  createRegistration(read, (snapshot) => context.register(entry, snapshot))
+  // The root's part follows the published state, so render from that too. Reading the
+  // props as well would render each change twice, first against the root's old state.
+  // Keeping the last value once registered stops the props from rerunning the host.
+  const initial = createMemo<TabSnapshot | undefined>((last) => (entry.registered ? last : read()))
+  const state = () => context.published(entry) ?? initial()!
 
   const part = createSelectionPart(() =>
-    context.tabPart(own.value, typeof (own.as ?? 'button') === 'string')
+    context.tabPart(state().value, typeof (own.as ?? 'button') === 'string')
   )
   const merged = () => {
     const out = spread(part(), { ...rest })
-    out['disabled'] = disabled()
+    const { id, disabled } = state()
+    if (id !== undefined) out['id'] = id
+    out['disabled'] = context.disabled() || disabled
     return out as unknown as ButtonProps
   }
 
