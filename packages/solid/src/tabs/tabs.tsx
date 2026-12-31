@@ -144,8 +144,14 @@ function TabsRoot<T extends ValidComponent = 'div'>(props: TabsProps<T>): JSX.El
     const selected = current()
     return !values.length && awaitingTabs && selected !== undefined ? [selected] : values
   })
+  // Every panel looks up its tab ID. Index once per published list, retaining the first match.
+  const byValue = createMemo(() => {
+    const index = new Map<string, TabEntry>()
+    for (const entry of entries()) if (!index.has(entry.value)) index.set(entry.value, entry)
+    return index
+  })
   const entryOf = (value: string) =>
-    (isServer ? registered : entries()).find((entry) => entry.value === value)
+    isServer ? registered.find((entry) => entry.value === value) : byValue().get(value)
 
   /** Filters disabled entries only without an explicit selection, and includes that selection before its tab registers. */
   const serverItems = () => {
