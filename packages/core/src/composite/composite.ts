@@ -31,7 +31,8 @@ export interface CompositeOptions<T> {
    */
   loop?: boolean
   /**
-   * Synchronously requests a different active item on keyboard navigation or item focus.
+   * Synchronously requests an item on keyboard navigation or item focus. Navigation from a
+   * disabled item can request the item that is already active.
    * Never called during construction. The caller updates active state and moves DOM
    * focus for keyboard requests; this callback does not change selection.
    */
@@ -91,9 +92,10 @@ function moveFor(
  * @remarks
  * Unmodified navigation keys cancel their default even at a boundary or when no
  * item is enabled. Empty lists, IME composition, and modified keys are left alone. Arrow
- * movement starts from the resolved active value, regardless of which item received
- * the event. Objects match by reference; duplicate values can produce multiple tab
- * stops. Recreate after item order, disabled state, or active state changes.
+ * movement starts from the item that received the event. A disabled item can still
+ * hold focus after the tab stop moves to an enabled one. Objects match by reference;
+ * duplicate values can produce multiple tab stops. Recreate after item order, disabled
+ * state, or active state changes.
  */
 export function composite<T>(options: CompositeOptions<T>): CompositeResult<T> {
   const items = options.items
@@ -111,12 +113,12 @@ export function composite<T>(options: CompositeOptions<T>): CompositeResult<T> {
 
   const state: CompositeState<T> = { active, orientation, direction, loop }
 
-  /** Resolves a destination from the captured active value and enabled collection positions. */
-  function targetOf(move: Move): T | undefined {
+  /** The starting item may be disabled. Destinations always come from enabled positions. */
+  function targetOf(move: Move, from: T): T | undefined {
     if (move === 'first') return entries.first()
     if (move === 'last') return entries.last()
-    if (move === 'forward') return entries.next(active, { loop })
-    return entries.previous(active, { loop })
+    if (move === 'forward') return entries.next(from, { loop })
+    return entries.previous(from, { loop })
   }
 
   const parts = {
@@ -133,8 +135,8 @@ export function composite<T>(options: CompositeOptions<T>): CompositeResult<T> {
             const move = moveFor(event.key, orientation, direction)
             if (move === undefined) return
             event.preventDefault()
-            const target = targetOf(move)
-            if (target !== undefined && target !== active) options.onActiveChange?.(target)
+            const target = targetOf(move, item)
+            if (target !== undefined && target !== item) options.onActiveChange?.(target)
           },
           focus() {
             if (item !== active) options.onActiveChange?.(item)

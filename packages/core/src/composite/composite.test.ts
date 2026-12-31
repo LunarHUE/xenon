@@ -147,6 +147,23 @@ describe('composite', () => {
     })
   })
 
+  test('navigation starts from a focused disabled item, even toward the active item', () => {
+    const onActiveChange = vi.fn()
+    const { state, parts } = composite({
+      items: abc,
+      active: 'b',
+      disabled: isB,
+      onActiveChange,
+    })
+    expect(state.active).toBe('a')
+    for (const name of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+      const event = key(name)
+      parts.item('b').on.keydown?.(event)
+      expect(event.preventDefault).toHaveBeenCalledOnce()
+    }
+    expect(onActiveChange.mock.calls).toEqual([['a'], ['c'], ['a'], ['c']])
+  })
+
   test('a boundary clamps but still claims the key', () => {
     expect(press({ items: abc }, 'ArrowLeft')).toEqual({ claimed: true, moved: undefined })
     expect(press({ items: abc, active: 'c' }, 'ArrowRight')).toEqual({

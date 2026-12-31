@@ -8,6 +8,7 @@ import { createSignal } from 'solid-js'
 /** Closed floating components rendered on the server, then exercised after hydration. */
 export function FloatingFixture() {
   const [action, setAction] = createSignal('None')
+  const [editDisabled, setEditDisabled] = createSignal(false)
   return (
     <main>
       <style>{`
@@ -67,10 +68,13 @@ export function FloatingFixture() {
             </Menubar.Positioner>
           </Menubar.Menu>
           <Menubar.Menu value="edit" forceMount>
-            <Menubar.Trigger id="floating-edit-trigger">Edit</Menubar.Trigger>
+            <Menubar.Trigger id="floating-edit-trigger" disabled={editDisabled()}>
+              Edit
+            </Menubar.Trigger>
             <Menubar.Positioner>
               <Menubar.Content id="floating-edit">
                 <Menubar.Item onSelect={() => setAction('Undo edit')}>Undo edit</Menubar.Item>
+                <Menubar.Item onSelect={() => setEditDisabled(true)}>Disable editing</Menubar.Item>
               </Menubar.Content>
             </Menubar.Positioner>
           </Menubar.Menu>

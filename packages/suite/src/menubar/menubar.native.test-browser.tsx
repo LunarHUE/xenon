@@ -123,6 +123,35 @@ describe('menubar native keyboard, pointer and level boundaries', () => {
     expect(query.queryByRole('menu')).toBeNull()
   })
 
+  test('a focused disabled trigger can still navigate (menubar.keyboard.4, menubar.keyboard.7)', async () => {
+    const query = mount(() => (
+      <Menubar aria-label="Editor" dir="rtl">
+        <Menubar.Menu value="file">
+          <Menubar.Trigger>File</Menubar.Trigger>
+        </Menubar.Menu>
+        <Menubar.Menu value="edit">
+          <Menubar.Trigger disabled>Edit</Menubar.Trigger>
+        </Menubar.Menu>
+        <Menubar.Menu value="view">
+          <Menubar.Trigger>View</Menubar.Trigger>
+        </Menubar.Menu>
+      </Menubar>
+    ))
+    const edit = query.getByRole('menuitem', { name: 'Edit' })
+    for (const [key, name] of [
+      ['ArrowRight', 'File'],
+      ['ArrowLeft', 'View'],
+      ['Home', 'File'],
+      ['End', 'View'],
+    ] as const) {
+      edit.focus()
+      await userEvent.keyboard(`{${key}}`)
+      expect(query.getByRole('menuitem', { name })).toHaveFocus()
+      expect(edit).toHaveAttribute('tabindex', '-1')
+      expect(edit).toHaveAttribute('aria-expanded', 'false')
+    }
+  })
+
   test('top-level typeahead moves focus cyclically among enabled triggers without opening a menu', async () => {
     const query = mount(() => (
       <Menubar aria-label="Editor">
