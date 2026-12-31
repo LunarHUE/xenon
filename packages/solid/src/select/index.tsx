@@ -98,17 +98,28 @@ function createSelect(props: SelectProps) {
       invalidateIds()
     }
   }
+  // Default labels include disabled items and follow the first matching metadata entry.
+  const optionsByValue = createMemo(() => {
+    const index = new Map<string, SelectProps['items'][number]>()
+    for (const item of props.items) {
+      const key = item.value
+      if (!index.has(key)) index.set(key, item)
+    }
+    return index
+  })
+  // Option registrations affect the active descendant, not the entire Core snapshot.
+  const [optionRevision, setOptionRevision] = createSignal(0, { ownedWrite: true })
   const optionIds = new Map<string, () => string | undefined>()
   const optionId = (value: string) => {
-    revision()
+    optionRevision()
     return optionIds.get(value)?.() ?? (engine().parts.item(value).attrs.id as string)
   }
   const registerOptionId = (value: string, read: () => string | undefined) => {
     optionIds.set(value, read)
-    invalidateIds()
+    if (!isServer) setOptionRevision((n) => n + 1)
     return () => {
       if (optionIds.get(value) === read) optionIds.delete(value)
-      invalidateIds()
+      if (!isServer) setOptionRevision((n) => n + 1)
     }
   }
   const value = () => props.value ?? internal()
@@ -186,6 +197,7 @@ function createSelect(props: SelectProps) {
     registerId,
     optionId,
     registerOptionId,
+    optionsByValue,
     change,
     changeOpen,
     life,
@@ -463,7 +475,7 @@ export function SelectOption<T extends ValidComponent = 'div'>(
   const Host = dynamic(() => own.as ?? 'div')
   return (
     <Host {...spread(context.engine().parts.item(own.value), rest)}>
-      {own.children ?? context.props.items.find((item) => item.value === own.value)?.label}
+      {own.children ?? context.optionsByValue().get(own.value)?.label}
     </Host>
   )
 }
