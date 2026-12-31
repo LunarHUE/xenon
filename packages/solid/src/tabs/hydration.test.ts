@@ -193,3 +193,28 @@ test('a tab enabled while hydrating drops the served disabled state', async () =
   expect(tab.hasAttribute('disabled')).toBe(false)
   expect(tab.hasAttribute('data-disabled')).toBe(false)
 })
+
+test('hydrated tabs navigate in moved order before and after the observer runs', async () => {
+  const observe = vi.spyOn(MutationObserver.prototype, 'observe')
+  await hydrateSelection({ value: 'a' })
+  const tab = (value: string) => document.querySelector<HTMLElement>(`[data-tab="${value}"]`)!
+  const root = document.querySelector('main')!.firstElementChild
+  expect(observe.mock.calls.filter(([target]) => target === root)).toHaveLength(1)
+  const right = (value: string) => {
+    tab(value).focus()
+    tab(value).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })
+    )
+  }
+  tab('a').after(tab('c'))
+  right('a')
+  await settle()
+  expect(document.activeElement).toBe(tab('c'))
+  expect(selection(document)).toEqual(only('c'))
+
+  tab('a').before(tab('c'))
+  await settle()
+  right('c')
+  await settle()
+  expect(selection(document)).toEqual(only('a'))
+})

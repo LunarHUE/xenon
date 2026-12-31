@@ -60,3 +60,31 @@ test('hydration keeps server items, then updates and removes a conditional one',
   expect(warn).not.toHaveBeenCalled()
   expect(error).not.toHaveBeenCalled()
 })
+
+test('hydrated options are observed once and navigate in moved order', async () => {
+  const observe = vi.spyOn(MutationObserver.prototype, 'observe')
+  const { server, createClient } = fixture
+  const root = document.createElement('div')
+  document.body.append(root)
+  appendServerHtml(root, server.generateHydrationScript())
+  appendServerHtml(
+    root,
+    server.renderToString(() => server.Page({}))
+  )
+  const client = createClient()
+  const dispose = client.hydrate(() => client.Page({}), root)
+  client.flush()
+  const listbox = root.querySelector('[role=listbox]')!
+  expect(observe.mock.calls.map(([target]) => target)).toEqual([listbox])
+
+  const option = (value: string) =>
+    root.querySelector<HTMLElement>(`[role=option][data-value=${value}]`)!
+  option('alpha').after(option('gamma'))
+  option('alpha').focus()
+  option('alpha').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+  )
+  client.flush()
+  expect(document.activeElement).toBe(option('gamma'))
+  dispose()
+})
