@@ -25,14 +25,14 @@ afterEach(() => {
   expect(diagnostics).toEqual([])
 })
 
-async function mount(mode: Mode, initial: readonly string[]) {
+async function mount(mode: Mode, initial: readonly string[], loop?: boolean) {
   const { server, createClient } = fixture
   const root = document.body.appendChild(document.createElement('div'))
   if (mode === 'hydrated') {
     appendServerHtml(root, server.generateHydrationScript())
     appendServerHtml(
       root,
-      server.renderToString(() => server.Page({ initial }))
+      server.renderToString(() => server.Page({ initial, loop }))
     )
   }
   const options = () => [...root.querySelectorAll<HTMLElement>('[role=option]')]
@@ -46,6 +46,7 @@ async function mount(mode: Mode, initial: readonly string[]) {
     () =>
       client.Page({
         initial,
+        loop,
         onSelect: (value) => onSelect(value),
         onItemSelect,
         onActiveChange,
@@ -71,6 +72,12 @@ async function mount(mode: Mode, initial: readonly string[]) {
     onActiveChange,
     settle,
     options,
+    /** Dispatches keys back to back, with no flush between them. */
+    pressTogether(...keys: string[]) {
+      for (const key of keys)
+        input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+      client.flush()
+    },
     /** Commits the DOM without yielding to a MutationObserver. */
     setList(next: readonly string[]) {
       setValues(next)
@@ -131,6 +138,47 @@ describe.each<Mode>(['client', 'hydrated'])('%s Command keyed reorder', (mode) =
     page.press('Home')
     page.press('Enter')
     expect(page.onSelect.mock.calls).toEqual([['Cherry']])
+  })
+
+  test('Home then Enter needs no flush between the keys', async () => {
+    const page = await mount(mode, start)
+    page.setList(reversed)
+    page.pressTogether('Home', 'Enter')
+    expect(page.onSelect.mock.calls).toEqual([['Cherry']])
+  })
+
+  test('Enter runs the item still shown as highlighted after a same-turn move', async () => {
+    const page = await mount(mode, start)
+    page.setList(reversed)
+    expect(page.highlighted()).toBe('Apple')
+    page.press('Enter')
+    expect(page.onSelect.mock.calls).toEqual([['Apple']])
+  })
+
+  test('arrows start from the highlighted item after a same-turn move', async () => {
+    const page = await mount(mode, start)
+    page.setList(['Banana', 'Apple', 'Cherry'])
+    page.press('ArrowDown')
+    expect(page.highlighted()).toBe('Cherry')
+    expect(page.onActiveChange.mock.calls).toEqual([['Cherry']])
+  })
+
+  test('an arrow with nowhere to go keeps the default highlight on its item', async () => {
+    const page = await mount(mode, start, false)
+    page.setList(reversed)
+    page.press('ArrowDown')
+    await page.settle()
+    expect(page.highlighted()).toBe('Apple')
+    expect(page.onActiveChange).not.toHaveBeenCalled()
+  })
+
+  test('End reports the default highlight when that item moved last', async () => {
+    const page = await mount(mode, start)
+    page.setList(reversed)
+    page.press('End')
+    await page.settle()
+    expect(page.highlighted()).toBe('Apple')
+    expect(page.onActiveChange.mock.calls).toEqual([['Apple']])
   })
 
   test('a highlighted item stays highlighted when it moves', async () => {

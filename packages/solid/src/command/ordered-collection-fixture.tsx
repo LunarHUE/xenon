@@ -10,6 +10,7 @@ export interface PageProps {
   onSelect?: (value: string) => void
   onItemSelect?: (value: string) => void
   onActiveChange?: (value: string | undefined) => void
+  loop?: boolean
   /** Receives the list setter once, while the page is created. */
   expose?: (setValues: (next: readonly string[]) => void) => void
 }
@@ -22,6 +23,7 @@ export function Page(props: PageProps): JSX.Element {
   return (
     <Command
       id="palette"
+      loop={props.loop}
       onSelect={(value) => props.onSelect?.(value)}
       onActiveChange={(value) => props.onActiveChange?.(value)}
     >
