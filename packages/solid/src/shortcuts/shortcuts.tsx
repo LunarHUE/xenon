@@ -158,9 +158,10 @@ export interface ShortcutHandle {
  * second when the character depends on the layout or on the modifiers held.
  *
  * @remarks
- * Global bindings stand down while a modal dialog is open, and bindings
- * containing Escape stand down while any Xenon layer is open, because the layer
- * already dismisses on Escape. One document keydown listener serves every
+ * Global bindings stand down while a modal dialog is open and work again as soon
+ * as it closes, even if its exit animation is still running. Bindings containing
+ * Escape stand down until every Xenon layer has finished exiting, because the
+ * layer owns Escape. One document keydown listener serves every
  * shortcut and is removed when the last one is disposed.
  *
  * @throws When the binding does not parse.

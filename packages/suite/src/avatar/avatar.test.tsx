@@ -1,7 +1,7 @@
 import { render } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
 import { Avatar } from '../../../solid/src/avatar'
-import { createSignal, flush, Show } from 'solid-js'
+import { createSignal, flush, For, Show } from 'solid-js'
 import { within } from '@testing-library/dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { expectNoViolations } from '../a11y'
@@ -52,6 +52,7 @@ afterEach(() => {
     .reverse()
     .forEach((cleanup) => cleanup())
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -171,3 +172,59 @@ test('cached complete probes resolve immediately and zero-width loads fail', () 
   expect(broken.queryByRole('img')).toBeNull()
   expect(broken.root.firstElementChild).toHaveAttribute('data-state', 'error')
 })
+
+/** Bring the mounted image to one lifecycle state. */
+const states: Record<string, { src?: string; settle?: () => void }> = {
+  idle: {},
+  loading: { src: 'ada.png' },
+  loaded: { src: 'ada.png', settle: () => probes[0]!.load() },
+  error: { src: 'ada.png', settle: () => probes[0]!.error() },
+}
+
+/** Ways an app removes a subtree; For disposes inside its own computation. */
+const removals: Record<string, (flag: () => boolean, child: () => JSX.Element) => JSX.Element> = {
+  For: (flag, child) => <For each={flag() ? [0] : []}>{() => child()}</For>,
+  Show: (flag, child) => <Show when={flag()}>{child()}</Show>,
+}
+
+for (const [state, { src, settle }] of Object.entries(states)) {
+  const avatar = () => (
+    <Avatar>
+      <Avatar.Image alt="Ada" src={src} />
+      <Avatar.Fallback>Ada</Avatar.Fallback>
+    </Avatar>
+  )
+
+  for (const [removal, wrap] of Object.entries(removals))
+    test(`${removal} removes an avatar whose image is ${state} without errors`, () => {
+      const reported = vi.spyOn(console, 'error')
+      const [flag, setFlag] = createSignal(true)
+      const [count, setCount] = createSignal(0)
+      const m = mount(() => (
+        <>
+          {wrap(flag, avatar)}
+          <output>{count()}</output>
+        </>
+      ))
+      settle?.()
+      expect(m.root.firstElementChild).toHaveAttribute('data-state', state)
+      setFlag(false)
+      flush()
+      expect(m.root.querySelector('[data-state]')).toBeNull()
+      // A halted graph stops processing updates.
+      setCount(1)
+      flush()
+      expect(m.root.querySelector('output')).toHaveTextContent('1')
+      expect(reported).not.toHaveBeenCalled()
+    })
+
+  test(`dispose() removes an avatar whose image is ${state} without errors`, () => {
+    const root = document.createElement('div')
+    const dispose = render(avatar, root)
+    flush()
+    settle?.()
+    expect(root.firstElementChild).toHaveAttribute('data-state', state)
+    expect(dispose).not.toThrow()
+    expect(root).toBeEmptyDOMElement()
+  })
+}

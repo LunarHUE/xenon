@@ -398,6 +398,64 @@ test('shortcuts.dismissal.1 a modal dialog suppresses globals and keeps its scop
   expect(scoped).toHaveBeenCalledOnce()
 })
 
+test.each(['dialog', 'popover'] as const)(
+  'shortcuts.dismissal.1 shortcuts.state.4 globals fire again while a closed modal %s is still exiting',
+  async (kind) => {
+    const style = document.createElement('style')
+    // Far longer than the test, so every press after closing lands mid-exit.
+    style.textContent = `.exiting { transition: opacity 60s linear }
+      .exiting[data-state='closed'] { opacity: 0 }`
+    document.head.append(style)
+    cleanups.push(() => style.remove())
+    const global = vi.fn()
+    const escape = vi.fn()
+    let handle!: ShortcutHandle
+    const m = mount(() => (
+      <>
+        <Bind binding="Mod+J" handler={global} handle={(value) => (handle = value)} />
+        <Bind binding="Escape" handler={escape} />
+        {kind === 'dialog' ? (
+          <Dialog>
+            <Dialog.Trigger>Open</Dialog.Trigger>
+            <Dialog.Content aria-label="Peek" class="exiting">
+              <Dialog.Close>Close</Dialog.Close>
+            </Dialog.Content>
+          </Dialog>
+        ) : (
+          <Popover modal>
+            <Popover.Trigger>Open</Popover.Trigger>
+            <Popover.Positioner>
+              <Popover.Content aria-label="Peek" class="exiting">
+                <Popover.Close>Close</Popover.Close>
+              </Popover.Content>
+            </Popover.Positioner>
+          </Popover>
+        )}
+      </>
+    ))
+    const press = () => userEvent.keyboard('{Control>}j{/Control}')
+    await userEvent.click(m.getByRole('button', { name: 'Open' }))
+    await settle()
+    await settle()
+    const content = m.container.querySelector('.exiting')!
+    expect(content).toHaveAttribute('data-state', 'open')
+    await press()
+    expect(global).not.toHaveBeenCalled()
+    expect(handle.active()).toBe(false)
+
+    await userEvent.click(m.getByRole('button', { name: /^Close/ }))
+    await settle()
+    expect(content).toHaveAttribute('data-state', 'closed')
+    expect(handle.active()).toBe(true)
+    await press()
+    expect(global).toHaveBeenCalledOnce()
+    // The exiting layer still owns Escape.
+    await userEvent.keyboard('{Escape}')
+    expect(escape).not.toHaveBeenCalled()
+    expect(content.isConnected).toBe(true)
+  }
+)
+
 test('shortcuts.dismissal.2 Escape closes a Xenon dialog once and the global Escape stays quiet', async () => {
   const escape = vi.fn()
   const change = vi.fn()

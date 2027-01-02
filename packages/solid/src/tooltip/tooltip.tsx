@@ -11,6 +11,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  merge,
   omit,
   onCleanup,
   onSettled,
@@ -18,16 +19,18 @@ import {
   useContext,
 } from 'solid-js'
 import {
-  Popover,
-  HoverPositioner,
-  usePopover,
+  PopupContent,
+  PopupRoot,
+  createAnchorView,
   createPopoverHandle,
-  PopoverViewport,
-  PopoverAnchor,
+  createPositionerView,
+  createViewportView,
   PopoverArrow,
 } from '../popover/popover'
+import { createBlockedClose } from '../internal/blocked-close'
 import { OverlayPortal } from '../internal/overlay-portal'
 import type {
+  PopoverAnchorProps,
   PopoverHandle,
   PopoverProps,
   PopoverContentProps,
@@ -35,6 +38,7 @@ import type {
   PopoverPositionerProps,
   PopoverArrowProps,
   PopoverViewportProps,
+  PopupRootProps,
 } from '../popover/popover'
 import { renderDetachedTrigger } from '../internal/detached-trigger'
 import { getOverlayHandleContext } from '../internal/overlay-handle'
@@ -43,7 +47,7 @@ import { tokens } from '../field/context'
 import { spread } from '../spread'
 import { TooltipProvider, createTooltipGroup, useTooltipProvider } from './provider'
 
-type PopupContext = ReturnType<typeof usePopover>
+type PopupContext = Parameters<PopupRootProps['children']>[0]
 /** A stable handle connecting detached triggers to one tooltip root. */
 export type TooltipHandle<Payload = unknown> = PopoverHandle<Payload>
 /** Reactive payload/trigger getters supplied to a tooltip root child callback. */
@@ -114,14 +118,20 @@ function useTooltip(): Context {
   if (!value) throw new Error('Tooltip parts must be rendered inside <Tooltip>')
   return value
 }
+/** Read the enclosing tooltip's popup controller, which Bridge sets before any part renders. */
+function useTooltipPopup(): PopupContext {
+  return useTooltip().popup!
+}
 /** Registers the popup context while preserving deferred children inside both providers. */
 function Bridge(props: {
   /** Owning tooltip settings and timers. */
   context: Context
+  /** Popup controller created by this tooltip's root. */
+  popup: PopupContext
   /** Popup descendants. */
   children?: JSX.Element
 }): JSX.Element {
-  const popup = usePopover('Tooltip')
+  const popup = untrack(() => props.popup)
   const context = untrack(() => props.context)
   context.popup = popup
   roots.set(popup, context)
@@ -135,18 +145,25 @@ function TooltipRoot<T extends ValidComponent = 'div', Payload = unknown>(
   const provider = useTooltipProvider(),
     group = provider?.group ?? createTooltipGroup(),
     identity = {}
-  const [internal, setInternal] = createSignal(untrack(() => props.defaultOpen) ?? false)
-  const [instant, setInstant] = createSignal(false)
+  // Apps may return focus to the trigger from onCleanup, which opens the tooltip there.
+  const [internal, setInternal] = createSignal(untrack(() => props.defaultOpen) ?? false, {
+    ownedWrite: true,
+  })
+  const [instant, setInstant] = createSignal(false, { ownedWrite: true })
   let rootElement: HTMLElement | undefined
-  const open = () => !booleanAttribute(props.disabled) && (props.open ?? internal())
+  const requestedOpen = () => props.open ?? internal()
+  const open = () => !booleanAttribute(props.disabled) && requestedOpen()
   const behavior = () => resolveTooltipBehavior(props, provider?.behavior())
-  const change = (next: boolean) => {
-    if (next && booleanAttribute(props.disabled)) return
-    if (!next) context.intent.cancel()
-    if (untrack(open) === next) return
+  const commitOpen = (next: boolean) => {
     if (props.open === undefined) setInternal(next)
     props.onOpenChange?.(next)
   }
+  const change = (next: boolean) => {
+    if (next && booleanAttribute(props.disabled)) return
+    if (!next) context.intent.cancel()
+    if (untrack(open) !== next) commitOpen(next)
+  }
+  createBlockedClose(open, requestedOpen, () => commitOpen(false))
   const context: Context = {
     behavior,
     open,
@@ -225,10 +242,10 @@ function TooltipRoot<T extends ValidComponent = 'div', Payload = unknown>(
     'closeOnPress',
     'closeOnEscape'
   )
-  // The provider resolves its children lazily, so it sits inside Popover to attach the
+  // The provider resolves its children lazily, so it sits inside PopupRoot to attach the
   // handle while this root renders.
   const content = createMemo(() => (
-    <Popover
+    <PopupRoot
       {...rest}
       ref={(node: HTMLElement) => {
         rootElement = node
@@ -242,12 +259,14 @@ function TooltipRoot<T extends ValidComponent = 'div', Payload = unknown>(
       closeOnFocusOutside={false}
       closeOnEscape={behavior().closeOnEscape}
     >
-      {(state: PopoverRenderState<Payload>) => (
+      {(popup: PopupContext, state: PopoverRenderState<Payload>) => (
         <Context value={context}>
-          <Bridge context={context}>{renderChildren(props.children, state)}</Bridge>
+          <Bridge context={context} popup={popup}>
+            {renderChildren(props.children, state)}
+          </Bridge>
         </Context>
       )}
-    </Popover>
+    </PopupRoot>
   ))
   return <>{content()}</>
 }
@@ -288,22 +307,25 @@ export function TooltipTrigger<T extends ValidComponent = 'button', Payload = un
   const register = (value: PopupContext) => {
     const release = value.registerTrigger(entry)
     if (entry.element && !untrack(value.trigger)) value.setTrigger(entry.element)
-    // A handle trigger's release runs as the cleanup of an effect callback, so
-    // read the popup's state once here instead of tracking it.
-    return () =>
-      untrack(() => {
-        if (!isServer && value.activeTrigger(entry)) {
-          context()?.intent.cancel()
-          value.change(false)
-        }
-        release()
-      })
+    return () => untrack(release)
   }
+  // This runs in effect cleanups, so read the popup's state once instead of tracking it.
+  const close = (value: PopupContext) =>
+    untrack(() => {
+      if (!value.activeTrigger(entry)) return
+      context()?.intent.cancel()
+      value.change(false)
+    })
   if (!handle) {
     if (inherited?.popup) onCleanup(register(inherited.popup))
     onSettled(() => {
       const value = popup()
       if (entry.element && value && !untrack(value.trigger)) value.setTrigger(entry.element)
+      // Closing runs onOpenChange, which may write app signals. Solid 2.0.5+ rejects
+      // those writes in onCleanup but allows them here. This also runs before release.
+      return () => {
+        if (value) close(value)
+      }
     })
   }
   const rest = omit(
@@ -389,13 +411,31 @@ export function TooltipTrigger<T extends ValidComponent = 'button', Payload = un
       {own.children}
     </Host>
   )
-  return handle ? renderDetachedTrigger(popup, register, view) : view()
+  if (!handle) return view()
+  return renderDetachedTrigger(
+    popup,
+    (value) => {
+      const release = register(value)
+      return () => {
+        if (!isServer) close(value)
+        release()
+      }
+    },
+    view
+  )
 }
 /** Positions the tooltip while allowing pointer input through a non-hoverable surface. */
 export function TooltipPositioner(props: TooltipPositionerProps): JSX.Element {
   const context = useTooltip()
-  return (
-    <HoverPositioner {...props} pointerEvents={context.behavior().hoverable ? 'auto' : 'none'} />
+  return createPositionerView(
+    context.popup!,
+    merge(props, {
+      get pointerEvents() {
+        return context.behavior().hoverable ? ('auto' as const) : ('none' as const)
+      },
+    }),
+    false,
+    true
   )
 }
 /** Renders nonfocusable tooltip semantics inside the existing positioning and presence host. */
@@ -437,10 +477,20 @@ export function TooltipContent<T extends ValidComponent = 'div'>(
           ...(context.behavior().hoverable ? {} : { 'pointer-events': 'none' as const }),
         }
   return (
-    <Popover.Content {...spread(part(), { ...rest })} style={style()}>
+    <PopupContent root={context.popup!} {...spread(part(), { ...rest })} style={style()}>
       {own.children}
-    </Popover.Content>
+    </PopupContent>
   )
+}
+/** Registers an explicit anchor with the enclosing tooltip. */
+function TooltipAnchor<T extends ValidComponent = 'div'>(
+  props: PopoverAnchorProps<T>
+): JSX.Element {
+  return createAnchorView(useTooltipPopup(), props)
+}
+/** Transitions content of the enclosing tooltip between payloads. */
+function TooltipViewport(props: TooltipViewportProps): JSX.Element {
+  return createViewportView(useTooltipPopup(), props)
 }
 /** Tooltip interaction root with inherited policy, detached handles, and the standard overlay anatomy. */
 export const Tooltip = /* @__PURE__ */ Object.assign(TooltipRoot, {
@@ -457,9 +507,9 @@ export const Tooltip = /* @__PURE__ */ Object.assign(TooltipRoot, {
   /** Nonfocusable descriptive content. */
   Content: TooltipContent,
   /** Inert previous-content transitions for a shared tooltip. */
-  Viewport: PopoverViewport,
+  Viewport: TooltipViewport,
   /** Decorative positioning arrow. */
   Arrow: PopoverArrow,
   /** Optional explicit positioning anchor. */
-  Anchor: PopoverAnchor,
+  Anchor: TooltipAnchor,
 })

@@ -38,7 +38,10 @@ hydration. A missing accessible name produces a development warning.
 
 Focus containment, nested dismissal, inertness, and scroll locking belong to the
 [layering controller](layering.md). `initialFocus` and `finalFocus` accept element
-references. `initialFocus: false` disables xenon's initial focus move; native
+references. Without `finalFocus`, closing returns focus to the Trigger that
+opened the dialog, or to the element focused when your own code opened it. A
+Trigger is the fallback when that element cannot take focus.
+`initialFocus: false` disables xenon's initial focus move; native
 dialog opening still performs browser focus behavior. `onEscapeKeyDown` can
 cancel Escape. `onPointerOutside` receives the layer's cancelable wrapper; its
 `preventDefault()` vetoes dismissal without canceling the native pointer event.

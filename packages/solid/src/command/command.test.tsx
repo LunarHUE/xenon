@@ -452,6 +452,53 @@ describe('Command.Dialog', () => {
     expect(dialog()).toBeNull()
   })
 
+  test.each([
+    ['item onSelect', false, false],
+    ['root onSelect', true, false],
+    ['item onSelect with controlled pages', false, true],
+    ['root onSelect with controlled pages', true, true],
+  ])('opening a page from %s keeps it open', async (_, fromRoot, controlled) => {
+    const [pages, setPages] = createSignal<readonly string[]>([])
+    const change = vi.fn()
+    let command!: ReturnType<typeof useCommand>
+    function Capture() {
+      command = useCommand()
+      return undefined
+    }
+    const choose = (value: string) => {
+      if (value !== 'Theme') return
+      if (controlled) setPages(['themes'])
+      else command.pushPage('themes')
+    }
+    render(() => (
+      <Command.Dialog
+        defaultOpen
+        pages={controlled ? pages() : undefined}
+        onSelect={fromRoot ? choose : undefined}
+        onOpenChange={change}
+      >
+        <Capture />
+        <Command.Input aria-label="Search" />
+        <Command.List>
+          <Command.Item value="Theme" onSelect={fromRoot ? undefined : choose}>
+            Theme
+          </Command.Item>
+          <Command.Item value="Reload">Reload</Command.Item>
+        </Command.List>
+      </Command.Dialog>
+    ))
+    await settle()
+    option('Theme').click()
+    await settle()
+    expect(change).not.toHaveBeenCalled()
+    expect(dialog()).toHaveAttribute('open')
+    expect(command.page()).toBe('themes')
+    option('Reload').click()
+    await settle()
+    expect(change.mock.calls).toEqual([[false]])
+    expect(dialog()).toBeNull()
+  })
+
   test('openShortcut={false} registers nothing and a handle trigger opens it', async () => {
     const handle = Dialog.createHandle()
     render(() => (

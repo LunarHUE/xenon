@@ -318,6 +318,16 @@ export function createToastViewport(element: HTMLElement, initial: ToastViewport
     if (event.pointerType === 'touch' && !event.composedPath().includes(element))
       set('hover', false)
   }
+  // Browsers can skip pointerleave when the viewport moves in the DOM under the
+  // pointer, so the next movement outside also releases hover.
+  const move = (event: PointerEvent) => {
+    if (
+      reasons.has('hover') &&
+      event.pointerType !== 'touch' &&
+      !event.composedPath().includes(element)
+    )
+      set('hover', false)
+  }
   element.addEventListener('pointerenter', enter)
   element.addEventListener('pointerleave', leave)
   element.addEventListener('focusin', focusin)
@@ -326,6 +336,7 @@ export function createToastViewport(element: HTMLElement, initial: ToastViewport
   win?.addEventListener('focus', focus)
   doc.addEventListener('visibilitychange', visibility)
   doc.addEventListener('pointerdown', outside)
+  doc.addEventListener('pointermove', move, true)
   visibility()
   if (!doc.hasFocus()) blur()
   if (element.contains(doc.activeElement)) focusin()
@@ -354,6 +365,7 @@ export function createToastViewport(element: HTMLElement, initial: ToastViewport
       win?.removeEventListener('focus', focus)
       doc.removeEventListener('visibilitychange', visibility)
       doc.removeEventListener('pointerdown', outside)
+      doc.removeEventListener('pointermove', move, true)
       for (const reason of reasons) options.resume(reason)
       reasons.clear()
       if (expanded) options.onExpandedChange?.(false)

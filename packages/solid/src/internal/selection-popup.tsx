@@ -1,4 +1,5 @@
 import { setRef } from './host'
+import { onTeardown } from './teardown'
 import { createFloatingLayer } from '@xenon-ui/dom/floating-layer'
 import type { ComponentProps, JSX } from '@solidjs/web'
 import {
@@ -8,7 +9,6 @@ import {
   createMemo,
   createSignal,
   omit,
-  onCleanup,
   useContext,
   untrack,
 } from 'solid-js'
@@ -147,7 +147,7 @@ export function SelectionPopup(props: SelectionPopupProps): JSX.Element {
         setShown(controller?.isShown() ?? false)
       }
     )
-    onCleanup(() => controller?.dispose())
+    onTeardown(() => controller?.dispose())
     /** Reset native popover defaults, retain author styling, then enforce positioning visibility. */
     const wrapperStyle = () => {
       const baseline = {

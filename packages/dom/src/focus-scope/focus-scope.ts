@@ -33,6 +33,12 @@ export interface FocusScopeOptions {
    * opener fallbacks may replace targets belonging to disposed parents.
    */
   finalFocus?: HTMLElement
+  /**
+   * Whether this scope is logically closed but registered until its exit
+   * finishes, defaulting to false. When its region can no longer take the focus
+   * it owned, ancestor scopes leave that focus alone until disposal restores it.
+   */
+  exiting?: boolean
 }
 
 /** Registration lifetime; mutation methods become no-ops after disposal. */
@@ -255,32 +261,57 @@ function createManager(document: Document): Manager {
         : (index + (event.shiftKey ? -1 : 1) + nodes.length) % nodes.length
     focus(nodes[next]!)
   }
-  /** Recovers mutation loss in the newest owning region without crossing a newer containing trap. */
-  const observer = new document.defaultView!.MutationObserver(() => {
-    refresh()
+  /** Whether focus is moving between elements. Lasts until focusin, which updates scope ownership. */
+  let moving = false
+  /** Pending check for a move whose blur handlers changed the DOM. */
+  let moveCheck: ReturnType<typeof setTimeout> | undefined
+  /** Tracks the gap between blur and focus, when the active element is only temporarily the body. */
+  const onMove = (event: Event) => {
+    moving = event.type === 'blur' && (event as FocusEvent).relatedTarget !== null
+  }
+  /** Newest connected scope that owned focus, without crossing a newer containing trap. */
+  const owner = (attempted?: Set<Scope>) => {
+    const trapIndex = scopes.findLastIndex((scope) => scope.options.contain !== false)
+    return scopes.findLast(
+      (scope, index) =>
+        index >= trapIndex &&
+        !attempted?.has(scope) &&
+        scope.hadFocus &&
+        scope.container.isConnected
+    )
+  }
+  /** Recovers lost focus in the newest owning region, then its ancestors unless it is exiting. */
+  const recoverLost = () => {
     const attempted = new Set<Scope>()
     while (true) {
-      const trapIndex = scopes.findLastIndex((scope) => scope.options.contain !== false)
-      const scope = scopes.findLast(
-        (scope, index) =>
-          index >= trapIndex &&
-          !attempted.has(scope) &&
-          scope.hadFocus &&
-          scope.container.isConnected
-      )
+      const scope = owner(attempted)
       if (!scope) return
       const active = activeElement(document)
       if (contains(scope, active, scopes) && usable(active, document)) return
       // Focus callbacks can register scopes or intentionally focus another region.
       attempted.add(scope)
       recover(scope)
-      if (usable(activeElement(document), document)) return
+      if (scope.options.exiting || usable(activeElement(document), document)) return
     }
+  }
+  const observer = new document.defaultView!.MutationObserver(() => {
+    refresh()
+    if (!moving) return recoverLost()
+    // Microtasks run between native blur, focus and focusin events. Let the move finish,
+    // then recover only if its target could not take focus.
+    clearTimeout(moveCheck)
+    moveCheck = setTimeout(() => {
+      moving = false
+      recoverLost()
+    })
   })
   const observed = new Set<Node>()
   const observe = (node: Node) => {
     if (observed.has(node)) return
     observed.add(node)
+    // Moves within one shadow root never dispatch focus events outside it.
+    node.addEventListener('blur', onMove, true)
+    node.addEventListener('focusin', onMove, true)
     observer.observe(node, {
       subtree: true,
       childList: true,
@@ -307,10 +338,18 @@ function createManager(document: Document): Manager {
     }
     for (const child of root.children) discover(child)
   }
+  /** Stops mutation and focus-move observation on every observed root. */
+  const unobserve = () => {
+    observer.disconnect()
+    for (const node of observed) {
+      node.removeEventListener('blur', onMove, true)
+      node.removeEventListener('focusin', onMove, true)
+    }
+    observed.clear()
+  }
   /** Rebuilds observation of the document and open shadow roots around all registered regions. */
   function refresh() {
-    observer.disconnect()
-    observed.clear()
+    unobserve()
     observe(document)
     for (const scope of scopes) {
       for (const root of roots(scope, scopes)) {
@@ -339,13 +378,16 @@ function createManager(document: Document): Manager {
     reconcile() {
       const scope = top()
       const active = activeElement(document)
-      if (scope?.hadFocus && (!usable(active, document) || !contains(scope, active, scopes)))
-        recover(scope)
+      const lost = !usable(active, document)
+      if (!scope?.hadFocus || (!lost && contains(scope, active, scopes))) return
+      // Disposing the exiting owner restores this focus to its own target.
+      if (lost && owner()?.options.exiting) return
+      recover(scope)
     },
     recover,
     destroy() {
-      observer.disconnect()
-      observed.clear()
+      unobserve()
+      clearTimeout(moveCheck)
       document.removeEventListener('focusin', onFocus, true)
       document.removeEventListener('keydown', onKey)
       managers.delete(document)

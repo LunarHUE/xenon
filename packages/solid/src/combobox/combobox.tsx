@@ -27,12 +27,14 @@ import {
 import type { NativeBooleanAttributes } from '../internal/host'
 import { booleanAttribute, setRef } from '../internal/host'
 import { useFieldContext, fieldDescribedBy, fieldLabelledBy } from '../field/context'
+import { createBlockedClose } from '../internal/blocked-close'
 import { createPresence } from '../internal/presence'
 import { SelectionPopup, useSelectionPositioner } from '../internal/selection-popup'
 import type { SelectionPopupProps, SelectionPopupSource } from '../internal/selection-popup'
 import { spread } from '../spread'
 import { OverlayPortal } from '../internal/overlay-portal'
 import { subscribeFormReset } from '../internal/form-reset'
+import { escapeClosesTooltip } from '../internal/tooltip-escape'
 import { renderChildren } from '../internal/render-children'
 import { VirtualList, useVirtualList } from '../virtual-list/virtual-list'
 import type { VirtualItem, VirtualOptions, VirtualizerHandle } from '../virtual-list/virtual-list'
@@ -224,7 +226,8 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
   const disabled = () => booleanAttribute(props.disabled) || !!field?.disabled()
   const readonly = () => booleanAttribute(props.readonly) || !!field?.readonly()
   const required = () => booleanAttribute(props.required) || !!field?.required()
-  const open = () => !disabled() && !readonly() && (props.open ?? expanded())
+  const requestedOpen = () => props.open ?? expanded()
+  const open = () => !disabled() && !readonly() && requestedOpen()
   const text = () => props.inputValue ?? query()
   const changeText = (next: string, details: ComboboxInputValueChangeDetails) => {
     if (next === untrack(text)) return
@@ -241,13 +244,16 @@ function ComboboxRoot(props: ComboboxProps): JSX.Element {
     props.onActiveChange?.(next, details)
   }
   const clearActive = () => changeActive(undefined, { reason: 'reset' })
-  const changeOpen = (next: boolean) => {
-    if (next && (disabled() || readonly())) return
-    if (next === untrack(open)) return
+  const commitOpen = (next: boolean) => {
     if (props.open === undefined) setExpanded(next)
     if (!next) clearActive()
     props.onOpenChange?.(next)
   }
+  const changeOpen = (next: boolean) => {
+    if (next && (disabled() || readonly())) return
+    if (next !== untrack(open)) commitOpen(next)
+  }
+  createBlockedClose(open, requestedOpen, () => commitOpen(false))
   // Reset only after visibility actually changes, including controlled or disabled closure.
   let wasOpen = untrack(open)
   createEffect(open, (next) => {
@@ -524,6 +530,9 @@ function ComboboxInput(props: ComboboxInputProps): JSX.Element {
     ...context.engine().parts.input,
     on: {
       ...context.engine().parts.input.on,
+      keydown(event) {
+        if (!escapeClosesTooltip(event)) context.engine().parts.input.on.keydown?.(event)
+      },
       compositionstart() {
         composing = true
       },

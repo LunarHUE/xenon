@@ -12,6 +12,7 @@ import { RoundOne } from './round-one'
 import { DetachedTriggerFixture, type DetachedTriggerFamily } from './detached-trigger'
 import { Dialogs } from './dialogs'
 import { DialogControlsFixture } from './dialog-controls'
+import { NonmodalViewportFixture } from './nonmodal-viewport'
 import { PositioningFixture } from './positioning'
 import { Popups } from './popups'
 import { FloatingFixture } from './floating'
@@ -101,6 +102,8 @@ hydrate(
       <PositioningFixture />
     ) : query.has('dialogs') ? (
       <Dialogs />
+    ) : query.has('nonmodalViewport') ? (
+      <NonmodalViewportFixture family={query.get('nonmodalViewport')!} />
     ) : query.has('dialogControls') ? (
       <DialogControlsFixture
         family={query.get('dialogControls')!}

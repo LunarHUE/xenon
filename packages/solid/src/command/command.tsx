@@ -10,6 +10,7 @@ import {
   createProjection,
   createSignal,
   createUniqueId,
+  flush,
   omit,
   onCleanup,
   onSettled,
@@ -20,6 +21,7 @@ import type { Accessor } from 'solid-js'
 import { serverAssociations } from '../field/server-associations'
 import type { Association } from '../field/server-associations'
 import { booleanAttribute, setRef } from '../internal/host'
+import { escapeClosesTooltip } from '../internal/tooltip-escape'
 import { createShortcut } from '../shortcuts/shortcuts'
 import type { ShortcutHandle } from '../shortcuts/shortcuts'
 import { spread } from '../spread'
@@ -157,7 +159,7 @@ interface Bridge {
   releaseInput(el: HTMLInputElement): void
   selected(event: CommandSelectEvent, pagesChanged: boolean): void
   openShortcut?: string
-  close(): void
+  toggle(): void
 }
 const BridgeContext = /* @__PURE__ */ createContext<Bridge | null>(null)
 
@@ -310,7 +312,10 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
     const before = untrack(pages)
     entry?.onSelect?.(value, event)
     own.onSelect?.(value, event)
-    bridge?.selected(event, untrack(pages) !== before)
+    if (!bridge) return
+    // Apply the handlers' writes so an opened page shows in pages.
+    flush()
+    bridge.selected(event, untrack(pages) !== before)
   }
   // Keep the highlight in view. A virtual list scrolls by index, which also mounts the row.
   createEffect(
@@ -453,13 +458,13 @@ export function CommandRoot<T extends ValidComponent = 'div'>(
   return isServer ? associations!.finish(element) : element
 }
 
-/** Inside Command.Dialog, the open shortcut also closes it while the palette has focus. */
+/** Inside Command.Dialog, the open shortcut also toggles it while the palette has focus. */
 function CloseShortcut(props: { binding: string }): JSX.Element {
   const bridge = useContext(BridgeContext)!
   const context = useInternal('Command.Dialog')
   createShortcut(
     untrack(() => props.binding),
-    () => bridge.close(),
+    () => bridge.toggle(),
     {
       scope: context.root,
     }
@@ -493,6 +498,9 @@ export function CommandInput(props: CommandInputProps): JSX.Element {
       },
       on: {
         ...core.on,
+        keydown(event) {
+          if (!escapeClosesTooltip(event)) core.on.keydown?.(event)
+        },
         input(event) {
           context.setQuery(event.currentTarget.value)
           // Controlled queries can refuse the edit.

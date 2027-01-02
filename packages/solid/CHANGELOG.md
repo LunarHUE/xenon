@@ -1,5 +1,113 @@
 # Changelog
 
+## 0.3.4
+
+### Patch Changes
+
+- [#328](https://github.com/LunarHUE/xenon/pull/328) [`751e8d6`](https://github.com/LunarHUE/xenon/commit/751e8d60402b3dc52098542a18c7934a48fa8d75) Thanks [@tristendillon](https://github.com/tristendillon)! - Unmounting `Avatar.Image` no longer throws `REACTIVE_WRITE_IN_OWNED_SCOPE` in development builds on Solid 2.0.5 and later.
+
+- [#330](https://github.com/LunarHUE/xenon/pull/330) [`869047f`](https://github.com/LunarHUE/xenon/commit/869047f345cdab9a51b064cd0f646c20ae7d29dd) Thanks [@tristendillon](https://github.com/tristendillon)! - Focus and blur handlers can write signals when a Dialog, AlertDialog, Drawer or Command.Dialog closes or unmounts. Solid 2.0.6 development builds threw `REACTIVE_WRITE_IN_OWNED_SCOPE` there and dropped the update, including uncommitted NumberField and TagsInput drafts.
+
+- [#325](https://github.com/LunarHUE/xenon/pull/325) [`189b960`](https://github.com/LunarHUE/xenon/commit/189b960a22deedb152417836ca302763bd3d5722) Thanks [@tristendillon](https://github.com/tristendillon)! - `Command.Dialog` stays open when an `onSelect` handler opens a page, through `pushPage` or controlled `pages`. Before, it closed unless the handler also called `event.preventDefault()`.
+
+- [#335](https://github.com/LunarHUE/xenon/pull/335) [`ee18e6f`](https://github.com/LunarHUE/xenon/commit/ee18e6f9f24cd20b7cb60e541057ec993a819c34) Thanks [@tristendillon](https://github.com/tristendillon)! - `Command.Dialog` starts with a fresh query and page stack, and focuses `Command.Input`, when it reopens during its exit transition. Before, it kept the previous search text and pages.
+
+- [#329](https://github.com/LunarHUE/xenon/pull/329) [`f2f200a`](https://github.com/LunarHUE/xenon/commit/f2f200a39051055cd890c71cdcf63b7b704200bd) Thanks [@tristendillon](https://github.com/tristendillon)! - Right-clicking outside an open ContextMenu now closes it, so right-clicking a second region no longer leaves both menus open. Layers in `@xenon-ui/dom` can opt in to the same behavior with `onContextMenuOutside`, or `closeOnContextMenuOutside` on a floating layer.
+
+- [#337](https://github.com/LunarHUE/xenon/pull/337) [`09aea37`](https://github.com/LunarHUE/xenon/commit/09aea378991dd5f63fa519933f75995163cb9304) Thanks [@tristendillon](https://github.com/tristendillon)! - Switching between open `Menubar` menus calls `onValueChange` once with the new menu, without a `null` first. A controlled owner that rejects the new menu now keeps the current one open.
+
+- [#357](https://github.com/LunarHUE/xenon/pull/357) [`a51f557`](https://github.com/LunarHUE/xenon/commit/a51f5574f23acdbb833af3d9accd6a97598fc996) Thanks [@tristendillon](https://github.com/tristendillon)! - Disabling an open `Select`, `Combobox` or `Tooltip`, or making an open `Select` or `Combobox` readonly, now calls `onOpenChange(false)` once. The popup no longer reopens by itself when the control is enabled again.
+
+- [#355](https://github.com/LunarHUE/xenon/pull/355) [`675a116`](https://github.com/LunarHUE/xenon/commit/675a1163d1a1c95bf7b411ca70f26946dcaf94aa) Thanks [@tristendillon](https://github.com/tristendillon)! - A nonmodal `Popover`, or a `Combobox` with its input in the popup, moves focus back inside when it reopens during its exit transition. Before, focus stayed on the trigger, so anything typed was lost.
+
+- [#338](https://github.com/LunarHUE/xenon/pull/338) [`6b7e381`](https://github.com/LunarHUE/xenon/commit/6b7e3814abad9b7bb8e7c9614a68efc41dd7e436) Thanks [@tristendillon](https://github.com/tristendillon)! - Unmounting an open `HoverCard` or its trigger no longer throws `REACTIVE_WRITE_IN_OWNED_SCOPE` in Solid 2.0.5+ dev builds. The card closes, `onOpenChange` can write signals, and `dispose()` removes all of its DOM.
+
+- [#358](https://github.com/LunarHUE/xenon/pull/358) [`8729c4e`](https://github.com/LunarHUE/xenon/commit/8729c4e2fe416a3334b5387a261858140f588ff8) Thanks [@tristendillon](https://github.com/tristendillon)! - `Popover.Trigger` and `Popover.Close` now control the surrounding `Popover` when they sit inside a `Tooltip` or `HoverCard`, including with `as` in either order. Before, they acted on the tooltip or card, so the popover never opened or closed.
+
+- [#339](https://github.com/LunarHUE/xenon/pull/339) [`8c8775c`](https://github.com/LunarHUE/xenon/commit/8c8775c8936f2488e6c2abc20a75be32c5e85409) Thanks [@tristendillon](https://github.com/tristendillon)! - Moving from an open submenu to another item in its parent menu, or pressing that item, now closes only the submenu. Before, it closed the whole `Menu` or `Menubar` menu.
+
+- [#342](https://github.com/LunarHUE/xenon/pull/342) [`245a36d`](https://github.com/LunarHUE/xenon/commit/245a36d7abb61c84f12e0651dded297808c567c9) Thanks [@tristendillon](https://github.com/tristendillon)! - A portaled `Select`, `Combobox`, `Menu` or non-modal `Popover` inside `<Popover modal>` now mounts within the modal popover's content. Before, it mounted on the page behind and was inert, so it ignored clicks and was hidden from assistive technology.
+
+- [#336](https://github.com/LunarHUE/xenon/pull/336) [`4b2dd28`](https://github.com/LunarHUE/xenon/commit/4b2dd28d516991ec49b1dfc560eaabb4c1065bf3) Thanks [@tristendillon](https://github.com/tristendillon)! - A press outside a non-modal `Dialog` or `Drawer` that uses `Viewport` now reaches the page control under it as well as dismissing the overlay. Before, the full-window Viewport swallowed the press, and page controls could not be clicked before JavaScript loaded.
+
+- [#356](https://github.com/LunarHUE/xenon/pull/356) [`7cc8e86`](https://github.com/LunarHUE/xenon/commit/7cc8e86530a142d8944aaf4939e4639e8f1f5e3d) Thanks [@tristendillon](https://github.com/tristendillon)! - Unmounting a `Menu`, `ContextMenu` or `Menubar` whose submenu started open no longer throws `REACTIVE_WRITE_IN_OWNED_SCOPE` in Solid 2.0.5 and 2.0.6 dev builds.
+
+- [#332](https://github.com/LunarHUE/xenon/pull/332) [`1584da1`](https://github.com/LunarHUE/xenon/commit/1584da1682f5c70038c81f0c80096d95e88b520c) Thanks [@tristendillon](https://github.com/tristendillon)! - Closing or unmounting a `Popover`, `Menu`, `ContextMenu`, `Menubar` or a `Combobox` with a popup input no longer throws `REACTIVE_WRITE_IN_OWNED_SCOPE` in Solid 2.0.5 and 2.0.6 dev builds when focus returns through a handler that writes a signal. Pressing Escape in a popover now commits a `NumberField` or `TagsInput` draft there too, instead of dropping it.
+
+- [#343](https://github.com/LunarHUE/xenon/pull/343) [`ccad2cd`](https://github.com/LunarHUE/xenon/commit/ccad2cdacb54bbe9a0cd9e9e2e8768d4080d0f66) Thanks [@tristendillon](https://github.com/tristendillon)! - Closing a `Dialog`, `AlertDialog` or `Drawer` that you opened from your own button returns focus to that button, even when the root also renders a Trigger. `createDialogController` accepts `fallbackFocus`, a target to focus when neither `finalFocus` nor the opener can take focus.
+
+- [#327](https://github.com/LunarHUE/xenon/pull/327) [`cf1db37`](https://github.com/LunarHUE/xenon/commit/cf1db37f9e9f92cb313e32c22f5abc0d61b5ee48) Thanks [@tristendillon](https://github.com/tristendillon)! - Unmounting `ScrollArea.Viewport` or `ScrollArea.Content` no longer throws `REACTIVE_WRITE_IN_OWNED_SCOPE` in Solid 2.0.5 and later dev builds. `dispose()` now empties the container instead of leaving the scroll area's DOM behind.
+
+- [#347](https://github.com/LunarHUE/xenon/pull/347) [`6596367`](https://github.com/LunarHUE/xenon/commit/65963677802ad8340f7effd6bb9f64682a79a85f) Thanks [@tristendillon](https://github.com/tristendillon)! - Escape returns focus to the trigger of a controlled `Menu` or `Menubar` menu even when the owner ignored an earlier close or menu switch. Focus previously fell to the page body or stayed on another `Menubar` trigger.
+
+- [#345](https://github.com/LunarHUE/xenon/pull/345) [`b5d1a03`](https://github.com/LunarHUE/xenon/commit/b5d1a0323b8a3d072cdefdba98830a483f24e801) Thanks [@tristendillon](https://github.com/tristendillon)! - A shared `ContextMenu`, `Menu` or `Popover` now closes and calls `onOpenChange(false)` when the trigger that opened it unmounts, for example when its row scrolls out of a `VirtualList`. It no longer marks or moves to another trigger, and a `Popover` with its own `Popover.Anchor` stays open.
+
+- [#361](https://github.com/LunarHUE/xenon/pull/361) [`9292ade`](https://github.com/LunarHUE/xenon/commit/9292ade0e585ce45fda99fa3b8e4709448bdab0b) Thanks [@tristendillon](https://github.com/tristendillon)! - When several triggers share a `Popover`, `Dialog`, `AlertDialog` or `Drawer`, only the trigger that opened it now gets `data-state="open"`. The others stay `data-state="closed"`, so `[data-state=open]` styles no longer highlight every trigger.
+
+- [#340](https://github.com/LunarHUE/xenon/pull/340) [`cfd3e71`](https://github.com/LunarHUE/xenon/commit/cfd3e71e160e55b4802f30be8ba7fac9903b2917) Thanks [@tristendillon](https://github.com/tristendillon)! - Global shortcuts fire again as soon as a modal dialog or popover closes, instead of waiting for its exit animation to finish. Pressing `Command.Dialog`'s `openShortcut` during the exit reopens the palette.
+
+- [#354](https://github.com/LunarHUE/xenon/pull/354) [`325b8dd`](https://github.com/LunarHUE/xenon/commit/325b8dd3515111d783c34bab9e42e6df6eaaa201) Thanks [@tristendillon](https://github.com/tristendillon)! - Closing a `Dialog` opened from a toast action inside `Toast.Portal` returns focus to that action, or to the `finalFocus` you set. Before, focus dropped to the page body.
+
+- [#344](https://github.com/LunarHUE/xenon/pull/344) [`f2f6ea4`](https://github.com/LunarHUE/xenon/commit/f2f6ea4a28126a3e0cf3fc8821d5db6fa1e88e24) Thanks [@tristendillon](https://github.com/tristendillon)! - Escape now closes a visible Tooltip before it closes the Select or Combobox, or pops the Command page, beneath it. `@xenon-ui/dom/layer` exports `hasEscapablePassLayer` so custom widgets that handle Escape themselves can do the same.
+
+- [#333](https://github.com/LunarHUE/xenon/pull/333) [`8c8be5c`](https://github.com/LunarHUE/xenon/commit/8c8be5c60dfdbde466977d60746a5b87fa4d2753) Thanks [@tristendillon](https://github.com/tristendillon)! - An open Tooltip no longer stops an outside press from closing the Menu, Popover, Select, Combobox or Dialog beneath it, or a right click from closing a ContextMenu. Pressing a tooltip-wrapped trigger now closes the overlay that was open. `registerLayer` accepts `outsidePointer: 'pass'` and `createFloatingLayer` accepts `passOutsidePointer` for layers that should behave this way.
+
+- [#359](https://github.com/LunarHUE/xenon/pull/359) [`8f36d6c`](https://github.com/LunarHUE/xenon/commit/8f36d6cb973407ccfba12ee5322efa595232e759) Thanks [@tristendillon](https://github.com/tristendillon)! - Unmounting an open `Tooltip` or its trigger, or returning focus to its trigger during cleanup, no longer throws `REACTIVE_WRITE_IN_OWNED_SCOPE` in Solid 2.0.5+ dev builds. The tooltip closes, `onOpenChange` can write signals, and `dispose()` removes all of its DOM.
+- Updated dependencies [[`f2f200a`](https://github.com/LunarHUE/xenon/commit/f2f200a39051055cd890c71cdcf63b7b704200bd), [`2c06b71`](https://github.com/LunarHUE/xenon/commit/2c06b713c768fdea7ac5aa744a28119fd3f34e39), [`675a116`](https://github.com/LunarHUE/xenon/commit/675a1163d1a1c95bf7b411ca70f26946dcaf94aa), [`8623592`](https://github.com/LunarHUE/xenon/commit/8623592722ebc015979f4dbd19e5ad1ec85d46ec), [`8c8775c`](https://github.com/LunarHUE/xenon/commit/8c8775c8936f2488e6c2abc20a75be32c5e85409), [`0258411`](https://github.com/LunarHUE/xenon/commit/025841100f54725310376e634e483a2794e304cf), [`983d7ae`](https://github.com/LunarHUE/xenon/commit/983d7aecdc7f5bd555c8edf60a7801a2274a7892), [`e8f5a0f`](https://github.com/LunarHUE/xenon/commit/e8f5a0f29d4118790416aaa1ec41fd83460c6c41), [`f27a63e`](https://github.com/LunarHUE/xenon/commit/f27a63e42038233effa949e681bd378890dd56e4), [`ccad2cd`](https://github.com/LunarHUE/xenon/commit/ccad2cdacb54bbe9a0cd9e9e2e8768d4080d0f66), [`cfd3e71`](https://github.com/LunarHUE/xenon/commit/cfd3e71e160e55b4802f30be8ba7fac9903b2917), [`b94ac97`](https://github.com/LunarHUE/xenon/commit/b94ac975ca2ef489046661db6e3537ee36d2f2a7), [`f2f6ea4`](https://github.com/LunarHUE/xenon/commit/f2f6ea4a28126a3e0cf3fc8821d5db6fa1e88e24), [`8c8be5c`](https://github.com/LunarHUE/xenon/commit/8c8be5c60dfdbde466977d60746a5b87fa4d2753)]:
+  - @xenon-ui/dom@0.3.4
+  - @xenon-ui/core@0.3.4
+
+## 0.3.3
+
+### Patch Changes
+
+- [#297](https://github.com/LunarHUE/xenon/pull/297) [`9924266`](https://github.com/LunarHUE/xenon/commit/9924266d96244323795234bc38f9c4a989fc089d) Thanks [@tristendillon](https://github.com/tristendillon)! - `Combobox.Content` and `Combobox.Viewport` now create their children once instead of three times. An open Combobox with explicit items hydrates from server HTML without hydration key misses.
+
+- [#306](https://github.com/LunarHUE/xenon/pull/306) [`3e9f4b0`](https://github.com/LunarHUE/xenon/commit/3e9f4b0293be949440b7c22107f30599a6306ed8) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered `Command` markup now shows the `Command.Item` children that match the query, along with their group and the highlight. `Command.Empty` stays hidden unless nothing matches.
+
+- [#307](https://github.com/LunarHUE/xenon/pull/307) [`020276f`](https://github.com/LunarHUE/xenon/commit/020276fbaa2d53746b77b0a1584a72be1fa2d167) Thanks [@tristendillon](https://github.com/tristendillon)! - A server-rendered `Listbox` with `Listbox.Item` children no longer carries `data-empty`, marks its disabled options with `aria-disabled` and `data-disabled`, and puts the tab stop and `data-highlighted` on the active option before hydration.
+
+- [#315](https://github.com/LunarHUE/xenon/pull/315) [`3365078`](https://github.com/LunarHUE/xenon/commit/336507802bca62e102aa8524a315eaad4c12dc69) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered triggers connected with `createHandle()` now have the same open state and ARIA references as inline triggers when their overlay starts open. Hydrating the page no longer closes an open `Tooltip` or `HoverCard`, or hides an open `Popover`, whose detached trigger comes after its root.
+
+- [#317](https://github.com/LunarHUE/xenon/pull/317) [`4f94ee2`](https://github.com/LunarHUE/xenon/commit/4f94ee2926b3bc3eb5251ca8437bef69167b994a) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered Dialog, AlertDialog and Drawer triggers now set `aria-controls` to the `id` you pass to `Content`. Before, it pointed at a generated ID that wasn't on the page until hydration.
+
+- [#310](https://github.com/LunarHUE/xenon/pull/310) [`ff9873a`](https://github.com/LunarHUE/xenon/commit/ff9873a44284558295ca6b24b30c67d5fc937deb) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered shortcut hints now switch to Apple keys after hydrating on a Mac or iOS device. `aria-keyshortcuts` on `Command.Item` and the `createShortcut` handle's `keys`, `label` and `ariaKeyshortcuts` match the key that fires, instead of staying on `Control`.
+
+- [#316](https://github.com/LunarHUE/xenon/pull/316) [`313047d`](https://github.com/LunarHUE/xenon/commit/313047d0a9d4e1ce2eb647d536dfb1034d1767b6) Thanks [@tristendillon](https://github.com/tristendillon)! - `useShortcuts().list()` and a `createShortcut` handle's `active()` now start empty and false while hydrating, as on the server, then show the live shortcuts. Server-rendered help lists no longer log hydration key misses or lose rows, and attributes bound to `active()` no longer stay `false`.
+
+- [#321](https://github.com/LunarHUE/xenon/pull/321) [`a2301b0`](https://github.com/LunarHUE/xenon/commit/a2301b003097a8814f95119047e059e7162af250) Thanks [@tristendillon](https://github.com/tristendillon)! - A server-rendered disabled `Tabs.Tab` that becomes enabled while the page hydrates, such as from `onSettled`, no longer keeps `data-disabled` and its disabled styling.
+
+- [#313](https://github.com/LunarHUE/xenon/pull/313) [`c8aa0ae`](https://github.com/LunarHUE/xenon/commit/c8aa0ae0c36122f92495f467c48f8556d54af4da) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered Tabs whose selected value has no tab now show the first enabled tab and its panel, as a client render does. Hydration no longer leaves a second panel visible or a second tab selected, including when a tab streams in late.
+
+- [#304](https://github.com/LunarHUE/xenon/pull/304) [`3051607`](https://github.com/LunarHUE/xenon/commit/3051607ea3a5559647af9d717575b49953c1fdb2) Thanks [@tristendillon](https://github.com/tristendillon)! - A server-rendered `Tabs.Panel` with focusable content no longer keeps `tabindex="0"` after hydration, so Tab moves from the selected tab straight to that content.
+
+- [#298](https://github.com/LunarHUE/xenon/pull/298) [`9b60227`](https://github.com/LunarHUE/xenon/commit/9b602276f40d509b265d1e76b4313275dbc00c08) Thanks [@tristendillon](https://github.com/tristendillon)! - Render `<Loading>` passed directly as children to Combobox.Content, Combobox.Viewport and the Popover, HoverCard, Tooltip, Dialog, AlertDialog, Drawer, Menu, ContextMenu, Calendar, RangeCalendar, Pagination and TagsInput roots, instead of refetching in a loop. A children callback on these parts must declare its parameter, since a function whose `length` is 0 is now rendered as content.
+
+- [#312](https://github.com/LunarHUE/xenon/pull/312) [`45f7813`](https://github.com/LunarHUE/xenon/commit/45f78134ff86c0766ac53a71e666ba971d0af5a4) Thanks [@tristendillon](https://github.com/tristendillon)! - Calendar and RangeCalendar parts, `Editable.Preview` and `Toast.Action` now create their JSX children once instead of two or three times. Server-rendered custom calendar grids, previews and toast actions hydrate without hydration key misses.
+
+- [#301](https://github.com/LunarHUE/xenon/pull/301) [`d63e8aa`](https://github.com/LunarHUE/xenon/commit/d63e8aa108d00a11c8594fded3d35020cfa338f2) Thanks [@tristendillon](https://github.com/tristendillon)! - Server rendering Select, Combobox, Menubar, a virtual Command or Listbox, or an overlay with a `handle` no longer logs Solid's `[SERVER_WRITE]` warning. The server HTML is the same as before.
+
+- [#305](https://github.com/LunarHUE/xenon/pull/305) [`8e24bf7`](https://github.com/LunarHUE/xenon/commit/8e24bf7cc92761162d555e937b7903c6747681fa) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered RadioGroup items are now keyboard reachable before hydration, with Tab landing on the checked radio or the first enabled one. Disabled items render `disabled` or `aria-disabled` in the server HTML, so they can't be selected before hydration.
+
+- [#308](https://github.com/LunarHUE/xenon/pull/308) [`f0095f7`](https://github.com/LunarHUE/xenon/commit/f0095f755a9b8afece6a2ed6acf9564f4f09a77c) Thanks [@tristendillon](https://github.com/tristendillon)! - Point `ScrollArea.Scrollbar`'s `aria-controls` at a Viewport with a custom `id` when the Scrollbar comes first in server HTML, and after hydration when the Viewport suspends inside `<Loading>` during streaming SSR.
+
+- [#303](https://github.com/LunarHUE/xenon/pull/303) [`09d7aa2`](https://github.com/LunarHUE/xenon/commit/09d7aa29cb380a7d0d2cf18471c377a660c35024) Thanks [@tristendillon](https://github.com/tristendillon)! - Fix server-rendered `Select` triggers that did nothing after hydration. A server-rendered `Select` with `defaultOpen` no longer throws and stops the rest of the page from updating.
+
+- [#318](https://github.com/LunarHUE/xenon/pull/318) [`ad931a6`](https://github.com/LunarHUE/xenon/commit/ad931a637c39b486bb315a4f5af4543848c9e4f8) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered Tabs, Accordion and Collapsible parts with your own `id` now point `aria-controls` and `aria-labelledby` at that `id` before hydration. Tab panels and accordion regions keep their accessible names in the server HTML.
+
+- [#319](https://github.com/LunarHUE/xenon/pull/319) [`18b16b4`](https://github.com/LunarHUE/xenon/commit/18b16b4471bb2cc5a3977accaff9eecda28049bc) Thanks [@tristendillon](https://github.com/tristendillon)! - Fix parts that resolve inside a streamed `<Loading>` boundary keeping internal `xenon-field-*` and `xenon-resizable-*` values in their attributes after hydration. Late Resizable panels and handles work again, and late labels, triggers and popup content keep correct ARIA references.
+
+- [#295](https://github.com/LunarHUE/xenon/pull/295) [`ad0df78`](https://github.com/LunarHUE/xenon/commit/ad0df78050fd1bc7ab0c2c710c7ce7c15a27f64f) Thanks [@tristendillon](https://github.com/tristendillon)! - Point NumberField labels and steppers, and Menu.Content's accessible name, at the right element after hydration when NumberField.Input, Menu.SubTrigger or Menu.Trigger suspends inside `<Loading>` during streaming SSR.
+
+- [#309](https://github.com/LunarHUE/xenon/pull/309) [`661e78c`](https://github.com/LunarHUE/xenon/commit/661e78c60ae949f0e9851eccec5e1b46500794d2) Thanks [@tristendillon](https://github.com/tristendillon)! - A server-rendered toast added without an `id` now has the same generated ID in the HTML and in `record.id` after hydration. `aria-labelledby` and `aria-describedby` no longer point at missing elements when you build part IDs from `record.id`.
+
+- [#302](https://github.com/LunarHUE/xenon/pull/302) [`046f63e`](https://github.com/LunarHUE/xenon/commit/046f63ec701e26ec509935d3c8ce1aa02b869678) Thanks [@tristendillon](https://github.com/tristendillon)! - A server-rendered toast with an element, fragment or component inside `Toast.Title` or `Toast.Description` no longer makes `hydrate()` throw and leave the page inert. Both parts now create their children once per toast instead of on every read.
+
+- [#299](https://github.com/LunarHUE/xenon/pull/299) [`0796e9a`](https://github.com/LunarHUE/xenon/commit/0796e9ab411f05aca95f1da1aa775d35692e29bb) Thanks [@tristendillon](https://github.com/tristendillon)! - Server-rendered ToggleGroup items can now be reached with Tab before JavaScript loads. Disabled items are marked as disabled in that HTML, and `as="div"` items have `role="button"` and no `type`.
+- Updated dependencies []:
+  - @xenon-ui/core@0.3.3
+  - @xenon-ui/dom@0.3.3
+
 ## 0.3.2
 
 ### Patch Changes

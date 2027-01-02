@@ -34,10 +34,11 @@ import {
   getOverlayHandleContext,
 } from '../internal/overlay-handle'
 import type { OverlayHandle } from '../internal/overlay-handle'
-import { OverlayPortal } from '../internal/overlay-portal'
+import { OverlayPortal, OverlayPortalMountContext } from '../internal/overlay-portal'
 import { FloatingViewport } from '../internal/floating-viewport'
 import type { FloatingViewportProps } from '../internal/floating-viewport'
 import { renderChildren } from '../internal/render-children'
+import { onTeardown } from '../internal/teardown'
 
 /** A handle connecting detached triggers to one mounted popover root. */
 export type PopoverHandle<Payload = unknown> = OverlayHandle<Payload, Context>
@@ -86,7 +87,7 @@ interface Own extends Omit<PopoverOptions, 'ids' | 'status'> {
   closeOnFocusOutside?: boolean
   /** Deferred outside-focus hook; wrapper preventDefault vetoes dismissal. Only runs for eligible nonmodal focus changes. */
   onFocusOutside?: FloatingLayerOptions['onFocusOutside']
-  /** Focus target inside content, or false to skip initial placement. Applied when the positioned session first creates its focus scope. */
+  /** Focus target inside content, or false to skip initial placement. Applied on each opening, including a nonmodal reopening during exit. */
   initialFocus?: HTMLElement | false
   /** Preferred focus return target. Unusable targets fall back to active trigger, opener, then ancestor openers; deliberate outside focus is preserved. */
   finalFocus?: HTMLElement
@@ -187,8 +188,14 @@ interface Context {
   beforeChange(listener: () => void): () => void
   /** Select a registered trigger and request opening or toggling. */
   activate(entry: TriggerEntry, toggle: boolean): void
-  /** Registers a trigger identity. Removal replaces an active removed trigger with the first remaining entry on the client. */
-  registerTrigger(entry: TriggerEntry): () => void
+  /**
+   * Registers a trigger identity. On the client, removing the active trigger selects the
+   * first remaining entry. With closeOnRemove, an open popover without an Anchor requests
+   * closure instead, and no other trigger becomes active.
+   */
+  registerTrigger(entry: TriggerEntry, closeOnRemove?: boolean): () => void
+  /** Uses a settled trigger as the default anchor when there is none. Rows that mount as an orphaned popover closes are skipped. */
+  adoptTrigger(entry: TriggerEntry): void
   /** Tests the selected host, or the first registered entry when no host has been selected. */
   activeTrigger(entry: {
     /** Visible trigger host compared with the selected trigger. */
@@ -226,6 +233,31 @@ export function usePopover(name: string): Context {
 function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
   props: PopoverProps<T, Payload>
 ): JSX.Element {
+  return createPopoverRoot(props, (context, state) => (
+    <PopoverContext value={context}>{renderChildren(props.children, state)}</PopoverContext>
+  ))
+}
+/** Root props for a family built on the popover, whose parts receive its context explicitly. */
+export type PopupRootProps<T extends ValidComponent = 'div', Payload = unknown> = Omit<
+  PopoverProps<T, Payload>,
+  'children'
+> & {
+  /** Provides the family's own context. Popover parts below keep their enclosing Popover. */
+  children: (context: Context, state: PopoverRenderState<Payload>) => JSX.Element
+}
+/** Internal root for Tooltip and HoverCard. It never provides PopoverContext. */
+export function PopupRoot<T extends ValidComponent = 'div', Payload = unknown>(
+  props: PopupRootProps<T, Payload>
+): JSX.Element {
+  return createPopoverRoot<T, Payload>(props as unknown as PopoverProps<T, Payload>, (...args) =>
+    props.children(...args)
+  )
+}
+/** Creates root state and its host. `provide` renders the children inside a family's context. */
+function createPopoverRoot<T extends ValidComponent, Payload>(
+  props: PopoverProps<T, Payload>,
+  provide: (context: Context, state: PopoverRenderState<Payload>) => JSX.Element
+): JSX.Element {
   const own = props as Own & { as?: ValidComponent }
   const rest = omit(
     props as Record<string, unknown>,
@@ -259,6 +291,8 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
   const [trigger, setTrigger] = createSignal<HTMLElement | undefined>(undefined, {
     ownedWrite: true,
   })
+  /** The active trigger unmounted while open. No other trigger inherits the popup until it reopens. */
+  const [orphaned, setOrphaned] = createSignal(false, { ownedWrite: true })
   let triggers: TriggerEntry[] = []
   const [payload, setPayload] = createSignal<unknown | undefined>(undefined, { ownedWrite: true })
   const listeners = new Set<() => void>()
@@ -275,6 +309,7 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
     ) {
       for (const listener of listeners) listener()
     }
+    setOrphaned(false)
     setTrigger(nextTrigger)
     setPayload(() => nextPayload)
   }
@@ -313,6 +348,19 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
     if (own.open === undefined) setInternal(next)
     own.onOpenChange?.(next)
   }
+  // Close from an effect, because onOpenChange may write app signals and Solid
+  // rejects those writes in onCleanup. An Anchor still places the popover, so keep it.
+  createEffect(
+    () => orphaned() && !anchor(),
+    (lost) => {
+      if (lost) change(false)
+    }
+  )
+  createEffect(open, (next) => {
+    if (!next || !untrack(orphaned)) return
+    setOrphaned(false)
+    setTrigger(triggers[0]?.element)
+  })
   const life = createPresence({ open, forceMount: () => own.forceMount ?? false })
   const compute = () => {
     return popover({
@@ -349,17 +397,27 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    registerTrigger(entry) {
+    registerTrigger(entry, closeOnRemove = false) {
       triggers.push(entry)
       if (!isServer) setRevision(++version)
       return () => {
         triggers = triggers.filter((item) => item !== entry)
-        if (!isServer) setRevision(++version)
-        if (!isServer && untrack(trigger) === entry.element) setTrigger(triggers[0]?.element)
+        if (isServer) return
+        setRevision(++version)
+        if (untrack(trigger) !== entry.element) return
+        const lost = closeOnRemove && untrack(open)
+        setOrphaned(lost)
+        setTrigger(lost ? undefined : triggers[0]?.element)
       }
     },
+    adoptTrigger(entry) {
+      if (!entry.element || untrack(trigger)) return
+      if (untrack(orphaned) && (untrack(open) || triggers.length > 1)) return
+      setOrphaned(false)
+      setTrigger(entry.element)
+    },
     activeTrigger(entry) {
-      return trigger() ? trigger() === entry.element : triggers[0] === entry
+      return trigger() ? trigger() === entry.element : !orphaned() && triggers[0] === entry
     },
     anchor,
     setAnchor,
@@ -413,16 +471,13 @@ function PopoverRoot<T extends ValidComponent = 'div', Payload = unknown>(
       return payload() as Payload | undefined
     },
   }
-  const inner = createMemo(() => (
-    <PopoverContext value={context}>{renderChildren(props.children, state)}</PopoverContext>
-  ))
+  const inner = createMemo(() => provide(context, state))
   const Host = dynamic(() => own.as ?? 'div')
   const element = (
     <Host ref={props.ref} {...spread(result().parts.root, { ...rest })}>
       {inner()}
     </Host>
   )
-  // eslint-disable-next-line solid/components-return-once -- Server associations finalize one synchronous render.
   return associations ? associations.finish(element) : element
 }
 /**
@@ -448,9 +503,9 @@ function buttonProps(part: AnyPart, props: Record<string, unknown>) {
  * @remarks
  * Clicking the current trigger toggles visibility; clicking a different trigger
  * selects it and requests open without remounting content. Only the active trigger
- * receives expanded=true and generated aria-controls while open. Before a host is
- * selected, the first registered trigger is active. Removing the selected trigger
- * selects the first remaining entry on the client.
+ * receives expanded=true, data-state=open and generated aria-controls while open.
+ * Before a host is selected, the first registered trigger is active. Removing the
+ * selected trigger closes an open popover unless an Anchor still places it.
  * Author handlers can cancel activation through Button/spread, and disabled/pending
  * Button policy gates it. Literal hosts defer SSR controls associations; custom
  * components and triggers outside the root's subtree read the current association
@@ -472,27 +527,27 @@ export function PopoverTrigger<T extends ValidComponent = 'button', Payload = un
     payload: () => props.payload,
   }
   const register = (value: Context) => {
-    const release = value.registerTrigger(entry)
-    if (entry.element && !untrack(value.trigger)) value.setTrigger(entry.element)
+    const release = value.registerTrigger(entry, true)
+    value.adoptTrigger(entry)
     return release
   }
   if (!handle) {
-    onCleanup(inherited!.registerTrigger(entry))
-    onSettled(() => {
-      if (entry.element && !untrack(inherited!.trigger)) inherited!.setTrigger(entry.element)
-    })
+    onCleanup(inherited!.registerTrigger(entry, true))
+    onSettled(() => inherited!.adoptTrigger(entry))
   }
   const rest = omit(props as Record<string, unknown>, 'ref', 'children', 'handle', 'payload', 'id')
   const part = () => {
     const root = context()
     const original = root?.result().parts.trigger
     const active = root?.activeTrigger(entry) ?? false
+    const expanded = active && !!root?.result().state.open
     return {
       attrs: {
         ...original?.attrs,
         id: entry.id(),
         'aria-haspopup': 'dialog',
-        'aria-expanded': root?.result().state.open && active ? 'true' : 'false',
+        'aria-expanded': expanded ? 'true' : 'false',
+        'data-state': expanded ? 'open' : 'closed',
         'aria-controls':
           root && active
             ? root !== inherited || typeof (props as { as?: ValidComponent }).as === 'function'
@@ -576,18 +631,19 @@ export type PopoverPositionerProps = Omit<ComponentProps<'div'>, keyof Positione
  * @throws If rendered outside Popover or delegated native/controller setup fails.
  */
 export function PopoverPositioner(props: PopoverPositionerProps): JSX.Element {
-  return createPositionerView(props, true)
+  return createPositionerView(usePopover('Popover.Positioner'), props, true)
 }
-/** Internal hover-surface host; retain native Tab order between hover triggers. */
-export function HoverPositioner(props: PopoverPositionerProps): JSX.Element {
-  return createPositionerView(props, false)
-}
-/** Share hosting and geometry while keeping logical Tab routing a per-family policy. */
-function createPositionerView(
+/**
+ * Share hosting and geometry while keeping logical Tab routing a per-family policy.
+ * Hover surfaces retain native Tab order between their triggers. A tooltip also passes
+ * outside presses through to the overlay beneath.
+ */
+export function createPositionerView(
+  context: Context,
   props: PopoverPositionerProps,
-  logicalTabOrder: boolean
+  logicalTabOrder: boolean,
+  passOutsidePointer = false
 ): JSX.Element {
-  const context = usePopover('Popover.Positioner')
   const rest = omit(
     props as Record<string, unknown>,
     'children',
@@ -666,6 +722,7 @@ function createPositionerView(
           restoreFocus: context.own.restoreFocus,
           closeOnEscape: context.own.closeOnEscape,
           closeOnOutside: context.own.closeOnOutside,
+          passOutsidePointer,
           closeOnFocusOutside: context.own.closeOnFocusOutside,
           logicalTabOrder,
           onEscapeKeyDown: context.own.onEscapeKeyDown,
@@ -685,7 +742,7 @@ function createPositionerView(
         setShown(controller?.isShown() ?? false)
       }
     )
-    onCleanup(() => controller?.dispose())
+    onTeardown(() => controller?.dispose())
     /** Combines baseline and author styles, giving controlled visibility/pointer-events final precedence. */
     const wrapperStyle = () => {
       const baseline = {
@@ -745,14 +802,28 @@ function createPositionerView(
  * author ref runs. Title/description associations use server finalization where
  * needed. A truthy aria-label suppresses generated aria-labelledby; explicit author
  * attributes still take precedence. Current placement is exposed through data-side,
- * data-align, and data-placement. Unmounting removes its ID registration, while the
- * last content element reference remains stored until another ref replaces it.
+ * data-align, and data-placement. While modal, this host is the default destination
+ * for descendant portals, keeping them out of the isolated page. Unmounting removes
+ * its ID registration, while the last content element reference remains stored until
+ * another ref replaces it.
  * @throws If rendered outside Popover or Popover.Positioner.
  */
 export function PopoverContent<T extends ValidComponent = 'div'>(
   props: PopoverContentProps<T>
 ): JSX.Element {
-  const context = usePopover('Popover.Content')
+  return createContentView(usePopover('Popover.Content'), props)
+}
+/** Internal content for Tooltip and HoverCard, connected to an explicit root. */
+export function PopupContent(props: PopoverContentProps & { root: Context }): JSX.Element {
+  const root = untrack(() => props.root)
+  const rest = omit(props, 'root') as PopoverContentProps
+  return createContentView(root, rest)
+}
+/** Popover.Content for an explicit root. */
+function createContentView<T extends ValidComponent>(
+  context: Context,
+  props: PopoverContentProps<T>
+): JSX.Element {
   const positioner = useContext(PositionerContext)
   if (!positioner) throw new Error('Popover.Content must be rendered inside Popover.Positioner')
   const own = props as {
@@ -764,7 +835,19 @@ export function PopoverContent<T extends ValidComponent = 'div'>(
   }
   const rest = omit(props as Record<string, unknown>, 'as', 'ref', 'id', 'children')
   onCleanup(context.register('content', () => own.id ?? context.id('content')))
-  const children = createMemo(() => own.children)
+  const [element, setElement] = createSignal<HTMLElement | undefined>(undefined, {
+    ownedWrite: true,
+  })
+  const inherited = useContext(OverlayPortalMountContext)
+  /** Modal isolation makes everything outside this host inert, so descendant portals mount in it. */
+  const portalMount = () => {
+    if (context.result().state.modal) return element()
+    if (inherited) return inherited()
+    return isServer ? undefined : document.body
+  }
+  const children = createMemo(() => (
+    <OverlayPortalMountContext value={portalMount}>{own.children}</OverlayPortalMountContext>
+  ))
   const attributes = () =>
     spread(context.result().parts.content, {
       'aria-labelledby': own['aria-label']
@@ -787,6 +870,7 @@ export function PopoverContent<T extends ValidComponent = 'div'>(
   return (
     <Host
       ref={(el: HTMLElement) => {
+        setElement(el)
         context.setContent(el)
         setRef(() => own.ref, el)
       }}
@@ -811,7 +895,13 @@ export type PopoverAnchorProps<T extends ValidComponent = 'div'> = Omit<Componen
 export function PopoverAnchor<T extends ValidComponent = 'div'>(
   props: PopoverAnchorProps<T>
 ): JSX.Element {
-  const context = usePopover('Popover.Anchor')
+  return createAnchorView(usePopover('Popover.Anchor'), props)
+}
+/** Popover.Anchor for an explicit root, shared with Tooltip and HoverCard. */
+export function createAnchorView<T extends ValidComponent>(
+  context: Context,
+  props: PopoverAnchorProps<T>
+): JSX.Element {
   onCleanup(() => {
     if (!isServer) context.setAnchor(undefined)
   })
@@ -886,7 +976,13 @@ export function PopoverArrow<T extends ValidComponent = 'div'>(
 export function PopoverTitle<T extends ValidComponent = 'h2'>(
   props: PopoverTitleProps<T>
 ): JSX.Element {
-  const context = usePopover('Popover.Title')
+  return createTitleView(usePopover('Popover.Title'), props)
+}
+/** Popover.Title for an explicit root, shared with Tooltip and HoverCard. */
+export function createTitleView<T extends ValidComponent>(
+  context: Context,
+  props: PopoverTitleProps<T>
+): JSX.Element {
   const own = props as { as?: ValidComponent; id?: string; ref?: unknown }
   const rest = omit(props as Record<string, unknown>, 'as', 'ref', 'children')
   onCleanup(context.register('title', () => ('id' in props ? own.id : context.id('title'))))
@@ -906,7 +1002,13 @@ export function PopoverTitle<T extends ValidComponent = 'h2'>(
 export function PopoverDescription<T extends ValidComponent = 'p'>(
   props: PopoverDescriptionProps<T>
 ): JSX.Element {
-  const context = usePopover('Popover.Description')
+  return createDescriptionView(usePopover('Popover.Description'), props)
+}
+/** Popover.Description for an explicit root, shared with Tooltip and HoverCard. */
+export function createDescriptionView<T extends ValidComponent>(
+  context: Context,
+  props: PopoverDescriptionProps<T>
+): JSX.Element {
   const own = props as { as?: ValidComponent; id?: string; ref?: unknown }
   const rest = omit(props as Record<string, unknown>, 'as', 'ref', 'children')
   onCleanup(
@@ -929,7 +1031,10 @@ export type PopoverViewportProps = Omit<FloatingViewportProps, 'source'>
  * CSS recipe. Previous content is a sanitized DOM clone with no Solid ownership.
  */
 export function PopoverViewport(props: PopoverViewportProps): JSX.Element {
-  const context = usePopover('Popover.Viewport')
+  return createViewportView(usePopover('Popover.Viewport'), props)
+}
+/** Popover.Viewport for an explicit root, shared with Tooltip and HoverCard. */
+export function createViewportView(context: Context, props: PopoverViewportProps): JSX.Element {
   return (
     <FloatingViewport
       {...props}

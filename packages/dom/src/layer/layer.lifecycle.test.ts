@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { getLayerElements, registerLayer, subscribeLayers } from './layer'
+import { getLayerElements, hasEscapablePassLayer, registerLayer, subscribeLayers } from './layer'
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
@@ -59,4 +59,22 @@ test('stale handles and branch releases cannot affect a new registration of the 
     new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
   )
   expect(dismiss).toHaveBeenCalledTimes(1)
+})
+
+test('reports a passing layer only while it is newest and accepts Escape', () => {
+  expect(hasEscapablePassLayer(document)).toBe(false)
+  const lower = registerLayer(document.body)
+  expect(hasEscapablePassLayer(document)).toBe(false)
+  const hint = registerLayer(document.body, { outsidePointer: 'pass' })
+  expect(hasEscapablePassLayer(document)).toBe(true)
+  hint.update({ outsidePointer: 'pass', escape: 'ignore' })
+  expect(hasEscapablePassLayer(document)).toBe(false)
+  hint.update({ outsidePointer: 'pass' })
+  const upper = registerLayer(document.body)
+  expect(hasEscapablePassLayer(document)).toBe(false)
+  upper.dispose()
+  expect(hasEscapablePassLayer(document)).toBe(true)
+  hint.dispose()
+  lower.dispose()
+  expect(hasEscapablePassLayer(document)).toBe(false)
 })

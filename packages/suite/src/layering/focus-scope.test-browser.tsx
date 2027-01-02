@@ -1,7 +1,10 @@
 import { registerFocusScope, registerLayer } from '@xenon-ui/dom'
 import type { FocusScopeHandle, FocusScopeOptions } from '@xenon-ui/dom'
+import { AlertDialog, Dialog, Drawer, NavigationMenu, Popover } from '@xenon-ui/solid'
+import { render } from '@solidjs/web'
+import { createSignal, flush, Show } from 'solid-js'
 import { afterEach, expect, onTestFinished, test } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 
 const scopes: FocusScopeHandle[] = []
 const roots: HTMLElement[] = []
@@ -292,4 +295,169 @@ test('a scope inside a shadow root recovers when its focused child disappears', 
   expect(shadow.activeElement).toBe(input(root, 'first'))
   input(root, 'first').remove()
   await expect.poll(() => shadow.activeElement).toBe(input(root, 'last'))
+})
+
+const moves = {
+  Tab: () => userEvent.keyboard('{Tab}'),
+  'Shift+Tab': () => userEvent.keyboard('{Shift>}{Tab}{/Shift}'),
+  click: (target: Element) => userEvent.click(target),
+}
+const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 50))
+
+test.each([
+  ['Tab', 'containing', true],
+  ['Tab', 'non-containing', false],
+  ['Shift+Tab', 'containing', true],
+  ['Shift+Tab', 'non-containing', false],
+  ['click', 'containing', true],
+  ['click', 'non-containing', false],
+] as const)(
+  '%s reaches its target in a %s scope when blur changes the DOM',
+  async (move, _, contain) => {
+    const root = region('<input id="previous"><input id="start"><input id="next"><p></p>')
+    scope(root, { contain })
+    const start = input(root, 'start')
+    start.focus()
+    start.addEventListener('blur', () => (root.querySelector('p')!.textContent = 'Required'))
+    const target = input(root, move === 'Shift+Tab' ? 'previous' : 'next')
+    await moves[move](target)
+    await settled()
+    expect(target).toHaveFocus()
+  }
+)
+
+test('a click between inputs in one shadow root survives a DOM change on blur', async () => {
+  const shadow = region('').attachShadow({ mode: 'open' })
+  const root = document.createElement('div')
+  root.innerHTML = '<input id="start"><input id="next"><p></p>'
+  shadow.append(root)
+  scope(root)
+  input(root, 'start').addEventListener(
+    'blur',
+    () => (root.querySelector('p')!.textContent = 'Required')
+  )
+  await userEvent.click(input(root, 'next'))
+  await settled()
+  expect(shadow.activeElement).toBe(input(root, 'next'))
+})
+
+test('a click outside a non-containing scope survives a DOM change on focus', async () => {
+  const root = region('<input id="start">')
+  const outside = region('<input id="next"><p></p>')
+  scope(root, { contain: false })
+  const next = input(outside, 'next')
+  next.addEventListener('focus', () => next.setAttribute('class', 'active'))
+  await userEvent.click(next)
+  await settled()
+  expect(next).toHaveFocus()
+})
+
+test('focus is recovered when blur removes the element it was moving to', async () => {
+  const root = region('<input id="start"><input id="next">')
+  scope(root)
+  const next = input(root, 'next')
+  input(root, 'start').addEventListener('blur', () => next.remove(), { once: true })
+  await userEvent.click(next)
+  await expect.poll(() => document.activeElement).toBe(input(root, 'start'))
+})
+
+function Fields() {
+  const [touched, setTouched] = createSignal(false)
+  return (
+    <>
+      <input aria-label="First" onBlur={() => setTouched(true)} />
+      <input aria-label="Second" />
+      <Show when={touched()}>
+        <p>Required</p>
+      </Show>
+    </>
+  )
+}
+
+test.each([
+  [
+    'Popover',
+    () => (
+      <Popover defaultOpen>
+        <Popover.Trigger>Open</Popover.Trigger>
+        <Popover.Positioner>
+          <Popover.Content aria-label="Panel">
+            <Fields />
+          </Popover.Content>
+        </Popover.Positioner>
+      </Popover>
+    ),
+  ],
+  [
+    'non-modal Dialog',
+    () => (
+      <Dialog modal={false} defaultOpen>
+        <Dialog.Content aria-label="Panel">
+          <Fields />
+        </Dialog.Content>
+      </Dialog>
+    ),
+  ],
+  [
+    'modal Dialog',
+    () => (
+      <Dialog defaultOpen>
+        <Dialog.Content aria-label="Panel">
+          <Fields />
+        </Dialog.Content>
+      </Dialog>
+    ),
+  ],
+  [
+    'Drawer',
+    () => (
+      <Drawer defaultOpen>
+        <Drawer.Content aria-label="Panel">
+          <Fields />
+        </Drawer.Content>
+      </Drawer>
+    ),
+  ],
+  [
+    'AlertDialog',
+    () => (
+      <AlertDialog defaultOpen>
+        <AlertDialog.Content>
+          <AlertDialog.Title>Title</AlertDialog.Title>
+          <AlertDialog.Description>Description</AlertDialog.Description>
+          <Fields />
+        </AlertDialog.Content>
+      </AlertDialog>
+    ),
+  ],
+  [
+    'NavigationMenu',
+    () => (
+      <NavigationMenu aria-label="Main" defaultValue="panel">
+        <NavigationMenu.List>
+          <NavigationMenu.Item value="panel">
+            <NavigationMenu.Trigger>Open</NavigationMenu.Trigger>
+            <NavigationMenu.Positioner>
+              <NavigationMenu.Content>
+                <Fields />
+              </NavigationMenu.Content>
+            </NavigationMenu.Positioner>
+          </NavigationMenu.Item>
+        </NavigationMenu.List>
+      </NavigationMenu>
+    ),
+  ],
+])('clicking the next field in %s keeps focus there when blur shows a message', async (_, ui) => {
+  const root = region('')
+  const dispose = render(ui, root)
+  onTestFinished(dispose)
+  flush()
+  const first = page.getByLabelText('First')
+  const second = page.getByLabelText('Second')
+  await userEvent.click(first)
+  await expect.element(first).toHaveFocus()
+  await userEvent.click(second)
+  await expect.element(page.getByText('Required')).toBeVisible()
+  await settled()
+  expect(second.element()).toHaveFocus()
 })

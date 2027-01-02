@@ -71,7 +71,20 @@ matching release must land outside the same top layer during the same open
 session. Presses beginning inside, releases ending inside, right clicks, middle
 clicks, and Control-clicks do not dismiss. A top layer using `ignore` blocks
 outside dismissal of the layers below it without blocking native pointer events.
+A layer using `pass` neither closes nor blocks: the press goes to the layers below
+unless it lands on the passing layer's own element. Opening or closing it leaves a
+gesture in progress alone, and the layer below it still counts as topmost. Tooltip
+uses `pass`. Escape still goes to it first. Select, Combobox and Command handle Escape
+on their own element, so they check `hasEscapablePassLayer(document)` and leave the
+event for the stack while a passing layer that accepts Escape is on top.
 Keyboard-generated clicks have no matching pointer sequence and are left alone.
+
+A layer can opt in to right clicks with `onContextMenuOutside`. The top layer
+receives it when a `contextmenu` event lands outside its content, branches, and
+logical children. Parent layers that opt in too count as inside, so a right click on
+a menu leaves its open submenu alone. A `pass` layer on top does not block it. It runs during capture, so the old menu closes before the target
+opens a new one, and it does not cancel the native event. ContextMenu uses it.
+Popovers, dropdown menus, and dialogs keep the default and stay open.
 
 Content, branches, and logical children use the same containment rules as
 `contains`. Pointer capture requires a physical release hit test because the
@@ -144,6 +157,8 @@ in the top layer, focus containment and modal locks stay in place, and further
 dismissal is ignored. Reopening reuses the session. After exit, the controller
 releases locks, closes the native dialog, and restores focus to a usable opener
 or explicit final target. Disposed ancestor sessions are skipped during restoration.
+If the opener was inside a popover or menu that has since closed, focus returns to
+that popup's trigger.
 
 Native `cancel` and `close` events become controlled change requests. Escape is
 handled once, and a controlled owner can refuse a native `method="dialog"`
