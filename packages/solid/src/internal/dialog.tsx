@@ -325,6 +325,10 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
         .join(' ') || undefined
     )
   }
+  const hasRegistered = (name: 'title' | 'description' | 'content') => {
+    revision()
+    return entries[name].length > 0
+  }
   const open = () => own.open ?? internal()
   /** Suppress duplicate requests before storing uncontrolled state and notifying the author. */
   const change = (next: boolean) => {
@@ -345,8 +349,8 @@ export function createDialogRoot<T extends ValidComponent, Payload = unknown>(
     return config.compute({
       ids: {
         content: registered('content') ?? id('content'),
-        title: registered('title') ?? own.titleId,
-        description: registered('description') ?? own.descriptionId,
+        title: hasRegistered('title') ? registered('title') : own.titleId,
+        description: hasRegistered('description') ? registered('description') : own.descriptionId,
       },
       open: open(),
       modal: own.modal,

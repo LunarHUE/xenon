@@ -337,6 +337,10 @@ function createPopoverRoot<T extends ValidComponent, Payload>(
         .join(' ') || undefined
     )
   }
+  const hasRegistered = (name: 'title' | 'description' | 'content') => {
+    revision()
+    return entries[name].length > 0
+  }
   const open = () => own.open ?? internal()
   /** Deduplicates against current visibility, updates uncontrolled state, then notifies. */
   const change = (next: boolean) => {
@@ -362,8 +366,8 @@ function createPopoverRoot<T extends ValidComponent, Payload>(
     return popover({
       ids: {
         content: registered('content') ?? id('content'),
-        title: registered('title') ?? own.titleId,
-        description: registered('description') ?? own.descriptionId,
+        title: hasRegistered('title') ? registered('title') : own.titleId,
+        description: hasRegistered('description') ? registered('description') : own.descriptionId,
       },
       open: open(),
       modal: own.modal,
